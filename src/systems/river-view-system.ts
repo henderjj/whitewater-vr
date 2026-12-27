@@ -131,7 +131,8 @@ export class RiverViewSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.1);
     if (this.version !== game.riverVersion) this.rebuild();
     const { sim } = game;
     if (this.boatId !== sim.boat.id) {

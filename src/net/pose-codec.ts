@@ -174,7 +174,7 @@ export function encodePose(buffer: ArrayBuffer, seq: number, timeMs: number, pos
   o = writeFingers(view, o, pose.leftFingers);
   o = writeFingers(view, o, pose.rightFingers);
   view.setUint8(o, pose.holds & 0xff);
-  return o + 2;
+  return o + 1;
 }
 
 function curlByte(v: number): number {

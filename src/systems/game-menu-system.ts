@@ -143,7 +143,7 @@ interface GameMenuDebug {
  * The game menu, opened and closed with Y on the left controller (the menu
  * button, ≡, does it too where the browser passes it on; SteamVR and others
  * often keep it), or M or the panel's Game menu button on the flat page.
- * Nothing pauses while it is open. It stands in front of the player where
+ * Playing solo the river waits while it is open; with a crewmate it doesn't. It stands in front of the player where
  * they were looking when they opened it. Every setting shows all its
  * choices, the one in effect highlighted, so one press picks any of them:
  *
@@ -278,6 +278,7 @@ export class GameMenuSystem extends createSystem({}) {
       return;
     }
     this.open = open;
+    game.menuOpen = open;
     if (open) {
       this.render();
       if (this.world.visibilityState.peek() !== VisibilityState.NonImmersive) {
@@ -313,7 +314,10 @@ export class GameMenuSystem extends createSystem({}) {
     const wants = netLink.connected && game.crewWish !== null && game.crewWish.seat === game.mySeat;
     const asked = netLink.connected && !wants && game.wish.seat !== game.mySeat;
     ui.show('menu-seat-note', wants || asked);
-    ui.setText('menu-seat-note', wants ? 'Your crewmate would like your seat: pick the other one to swap.' : 'You swap when your crewmate picks yours.');
+    ui.setText(
+      'menu-seat-note',
+      wants ? 'Your crewmate would like your seat: pick the other one to swap.' : 'You swap when your crewmate picks yours.',
+    );
   }
 
   /** Show choice `id` as the one in effect, or not. */

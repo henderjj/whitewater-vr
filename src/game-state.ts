@@ -58,6 +58,8 @@ export const game = {
   moored: true,
   /** The start screen is up: nothing moves. */
   holding: true,
+  /** The game menu is open: tips step aside, and playing solo the river waits. */
+  menuOpen: false,
   /** A practice shortcut was used: this run sets no best. */
   practised: false,
   /** Dark, 0 to 1, that the view should fade to (SeatSystem does). */

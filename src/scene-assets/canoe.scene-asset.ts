@@ -237,7 +237,10 @@ export function createPack(): Mesh {
 
 /** The ghost of the best run: a pale canoe. */
 export function createGhostCanoe(): Mesh {
-  const mesh = new Mesh(hullGeometry(0xffffff), new MeshBasicMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.38, depthWrite: false }));
+  const mesh = new Mesh(
+    hullGeometry(0xffffff),
+    new MeshBasicMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.38, depthWrite: false }),
+  );
   mesh.name = 'Ghost Canoe';
   // After the river, which it floats on.
   mesh.renderOrder = 8;

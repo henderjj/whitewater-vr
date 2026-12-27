@@ -289,7 +289,17 @@ function rocks(river: River, writerAt: WriterAt): void {
         for (let k = 0; k < 2; k++) {
           const a = random() * Math.PI * 2;
           const r = f.r * (0.3 + random() * 0.2);
-          writerAt(f.s).blob(p.x + Math.cos(a) * f.r * 0.82, level + r * 0.1, p.z + Math.sin(a) * f.r * 0.82, r, r * 0.8, r, 0.18, random, color);
+          writerAt(f.s).blob(
+            p.x + Math.cos(a) * f.r * 0.82,
+            level + r * 0.1,
+            p.z + Math.sin(a) * f.r * 0.82,
+            r,
+            r * 0.8,
+            r,
+            0.18,
+            random,
+            color,
+          );
         }
       }
     } else if (f.kind === 'strainer') {
@@ -335,7 +345,18 @@ function strainer(river: River, w: MeshWriter, f: { s: number; side: -1 | 1; rea
     const l = 0.7 + random() * 0.9;
     const up = k % 3 === 0 ? -0.6 : 0.55 + random() * 0.6;
     w.log(x, y, z, x + Math.cos(a) * l * 0.7, y + up * l, z + Math.sin(a) * l * 0.7, 0.07, 0.015, 4, COLORS.dead);
-    if (k > 6) w.blob(x + Math.cos(a) * l * 0.7, y + Math.max(0.2, up * l), z + Math.sin(a) * l * 0.7, 0.3, 0.2, 0.3, 0.3, random, () => COLORS.gold);
+    if (k > 6)
+      w.blob(
+        x + Math.cos(a) * l * 0.7,
+        y + Math.max(0.2, up * l),
+        z + Math.sin(a) * l * 0.7,
+        0.3,
+        0.2,
+        0.3,
+        0.3,
+        random,
+        () => COLORS.gold,
+      );
   }
 }
 
@@ -345,6 +366,8 @@ function trees(river: River, writerAt: WriterAt): void {
   // The lake's shore is long: spread the same woods along it.
   const perMetre = river.spec.lake ? 3.6 : 2.5;
   const count = Math.round(river.length * perMetre);
+  // One tree to a patch of ground: two grown into each other flicker where their sides meet.
+  const taken = new Set<string>();
   for (let k = 0; k < count; k++) {
     const s = random() * river.length;
     const side = random() < 0.5 ? -1 : 1;
@@ -357,6 +380,9 @@ function trees(river: River, writerAt: WriterAt): void {
     river.locate(p.x, p.z, -1, loc);
     const clear = Math.abs(loc.n) - river.half[loc.i];
     if (clear < 3) continue;
+    const patch = `${Math.floor(p.x / 1.4)},${Math.floor(p.z / 1.4)}`;
+    if (taken.has(patch)) continue;
+    taken.add(patch);
     const y = heightAt(river, loc.s, clear, p.x, p.z) - 0.25 - (clear > LAND_FROM && clear < LAND_FROM + 2 ? 0.3 : 0);
     const w = writerAt(loc.s);
     const size = 0.75 + random() * 0.65;
@@ -381,7 +407,18 @@ function trees(river: River, writerAt: WriterAt): void {
         for (let g = 0; g < 4; g++) {
           const a = random() * 6.3;
           const r = random() * 0.4;
-          w.cone(p.x + Math.cos(a) * r, y - 0.05, p.z + Math.sin(a) * r, 0.05, 0.45 + random() * 0.4, 3, g % 2 ? COLORS.grassLight : COLORS.leafLight);
+          w.cone(
+            p.x + Math.cos(a) * r,
+            y - 0.05,
+            p.z + Math.sin(a) * r,
+            0.05,
+            0.45 + random() * 0.4,
+            3,
+            g % 2 ? COLORS.grassLight : COLORS.leafLight,
+            1,
+            0,
+            a,
+          );
         }
       }
     }
@@ -395,7 +432,18 @@ function pine(w: MeshWriter, x: number, y: number, z: number, size: number, turn
   const tiers = far ? 2 : 3;
   for (let t = 0; t < tiers; t++) {
     const k = t / tiers;
-    w.cone(x, y + h * (0.17 + k * 0.62), z, (1.55 - k * 1.05) * size, h * (far ? 0.52 : 0.4), far ? 5 : 6, tone, 0.86 + k * 0.32, 0, turn + t);
+    w.cone(
+      x,
+      y + h * (0.17 + k * 0.62),
+      z,
+      (1.55 - k * 1.05) * size,
+      h * (far ? 0.52 : 0.4),
+      far ? 5 : 6,
+      tone,
+      0.86 + k * 0.32,
+      0,
+      turn + t,
+    );
   }
 }
 
@@ -404,7 +452,7 @@ function broadleaf(w: MeshWriter, x: number, y: number, z: number, size: number,
   const autumn = random() > 0.86;
   const low = autumn ? 0xb98533 : COLORS.grassDark;
   const high = autumn ? COLORS.gold : random() > 0.5 ? COLORS.leaf : COLORS.leafLight;
-  w.cone(x, y, z, 0.2 * size, h, 5, COLORS.trunk, 1, 0.1 * size);
+  w.cone(x, y, z, 0.2 * size, h, 5, COLORS.trunk, 1, 0.1 * size, x * 7);
   const color = (k: number) => (k > -0.1 ? high : low);
   w.blob(x, y + h * 1.15, z, 1.5 * size, 1.25 * size, 1.5 * size, 0.16, random, color);
   w.blob(x + 0.8 * size, y + h * 0.95, z + 0.4 * size, 0.95 * size, 0.8 * size, 0.95 * size, 0.18, random, color);
@@ -413,7 +461,7 @@ function broadleaf(w: MeshWriter, x: number, y: number, z: number, size: number,
 /** Drooping, by the water: the river they name. */
 function willow(w: MeshWriter, x: number, y: number, z: number, size: number, random: () => number): void {
   const h = 2.9 * size;
-  w.cone(x, y, z, 0.26 * size, h, 5, COLORS.trunk, 1, 0.14 * size);
+  w.cone(x, y, z, 0.26 * size, h, 5, COLORS.trunk, 1, 0.14 * size, x * 7);
   w.blob(x, y + h * 1.2, z, 1.9 * size, 1.05 * size, 1.9 * size, 0.12, random, (k) => (k > 0 ? COLORS.leafLight : COLORS.leaf));
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + random() * 0.4;

@@ -51,14 +51,24 @@ function headParts(color: number): Part[] {
   return [
     { geometry: new IcosahedronGeometry(0.1, 1), color: SKIN, position: [0, 0.02, 0.065], scale: [0.85, 1, 0.95] },
     { geometry: new IcosahedronGeometry(0.07, 1), color: SKIN, position: [0, -0.055, 0.035], scale: [0.95, 0.8, 1] },
-    { geometry: new ConeGeometry(0.014, 0.03, 4), color: shade(SKIN, 0.92), position: [0, -0.028, -0.036], rotation: [-Math.PI / 2 - 0.35, 0, 0] },
+    {
+      geometry: new ConeGeometry(0.014, 0.03, 4),
+      color: shade(SKIN, 0.92),
+      position: [0, -0.028, -0.036],
+      rotation: [-Math.PI / 2 - 0.35, 0, 0],
+    },
     { geometry: new BoxGeometry(0.018, 0.014, 0.01), color: DARK, position: [-0.034, 0.002, -0.028] },
     { geometry: new BoxGeometry(0.018, 0.014, 0.01), color: DARK, position: [0.034, 0.002, -0.028] },
     { geometry: new BoxGeometry(0.036, 0.007, 0.01), color: shade(SKIN, 0.6), position: [0, -0.067, -0.026] },
     // A paddling helmet: shell, a short peak, a pale band and the chin strap.
     { geometry: new IcosahedronGeometry(0.124, 2), color: helmet, position: [0, 0.05, 0.072], scale: [0.93, 0.92, 1.04] },
     { geometry: new BoxGeometry(0.13, 0.014, 0.05), color: shade(helmet, 0.8), position: [0, 0.055, -0.052], rotation: [0.2, 0, 0] },
-    { geometry: new CylinderGeometry(0.127, 0.127, 0.03, 16).rotateZ(Math.PI / 2), color: STRAP, position: [0, 0.05, 0.072], scale: [1, 0.92, 1.04] },
+    {
+      geometry: new CylinderGeometry(0.127, 0.127, 0.03, 16).rotateZ(Math.PI / 2),
+      color: STRAP,
+      position: [0, 0.05, 0.072],
+      scale: [1, 0.92, 1.04],
+    },
     { geometry: new BoxGeometry(0.01, 0.1, 0.018), color: DARK, position: [-0.086, -0.03, 0.05] },
     { geometry: new BoxGeometry(0.01, 0.1, 0.018), color: DARK, position: [0.086, -0.03, 0.05] },
   ];
@@ -79,8 +89,8 @@ function torsoParts(coat: number): Part[] {
     { geometry: new BoxGeometry(0.25, 0.24, 0.05), color: shade(coat, 0.92), position: [0, 0.3, 0.122] },
     { geometry: new CylinderGeometry(0.187, 0.187, 0.03, 9), color: DARK, position: [0, 0.155, 0], scale: [1, 1, flat + 0.09] },
     { geometry: new BoxGeometry(0.045, 0.034, 0.02), color: STRAP, position: [0, 0.155, -0.146] },
-    { geometry: new BoxGeometry(0.05, 0.06, 0.17), color: coat, position: [-0.105, L - 0.03, 0] },
-    { geometry: new BoxGeometry(0.05, 0.06, 0.17), color: coat, position: [0.105, L - 0.03, 0] },
+    { geometry: new BoxGeometry(0.05, 0.06, 0.17), color: coat, position: [-0.105, L - 0.022, 0] },
+    { geometry: new BoxGeometry(0.05, 0.06, 0.17), color: coat, position: [0.105, L - 0.022, 0] },
   ];
 }
 
@@ -208,7 +218,10 @@ export class PaddlerFigure {
     const h = this.head.position;
     // The shoulders follow the head's turn half way.
     this.turn.setFromAxisAngle(UP, yaw * 0.5);
-    this.neck.set(0, -NECK_DROP, BODY_BACK * 0.75).applyQuaternion(this.turn).add(h);
+    this.neck
+      .set(0, -NECK_DROP, BODY_BACK * 0.75)
+      .applyQuaternion(this.turn)
+      .add(h);
     if (this.swimming) {
       this.hip.set(h.x, h.y - NECK_DROP - TORSO_LENGTH, h.z + BODY_BACK);
     } else {

@@ -6,7 +6,6 @@ import {
   Euler,
   Mesh,
   MeshBasicMaterial,
-  Quaternion,
   ShaderMaterial,
   SphereGeometry,
   Vector3,
@@ -64,7 +63,6 @@ export class SeatSystem extends createSystem({}) {
   private placedWet = false;
   private space: XRReferenceSpace | undefined;
   private readonly offset = new Vector3();
-  private readonly quat = new Quaternion();
   private readonly euler = new Euler(0, 0, 0, 'YXZ');
   private readonly upAxis = new Vector3(0, 1, 0);
   private lookYaw = 0;
@@ -74,7 +72,15 @@ export class SeatSystem extends createSystem({}) {
   init(): void {
     this.shade = new Mesh(
       new SphereGeometry(0.25, 12, 8),
-      new MeshBasicMaterial({ color: 0x05090c, transparent: true, opacity: 1, side: BackSide, depthTest: false, depthWrite: false, fog: false }),
+      new MeshBasicMaterial({
+        color: 0x05090c,
+        transparent: true,
+        opacity: 1,
+        side: BackSide,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+      }),
     );
     this.shade.name = 'Fade';
     this.shade.renderOrder = 15;
@@ -139,7 +145,8 @@ export class SeatSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.1);
     this.fade(dt);
     if (this.world.session) this.sit(dt);
     else this.hold();
@@ -153,7 +160,8 @@ export class SeatSystem extends createSystem({}) {
     this.shade.visible = game.darkness > 0.004;
     this.shade.material.opacity = game.darkness;
     const { uAlpha, uSpray } = this.ring.material.uniforms;
-    const spinning = settings.vignette === 'off' ? 0 : Math.min(1, Math.max(0, (Math.abs(game.sim.spin) - RING_FROM) / (RING_FULL - RING_FROM)));
+    const spinning =
+      settings.vignette === 'off' ? 0 : Math.min(1, Math.max(0, (Math.abs(game.sim.spin) - RING_FROM) / (RING_FULL - RING_FROM)));
     uAlpha.value += (spinning * RING_DARK - uAlpha.value) * Math.min(1, dt * 7);
     uSpray.value = settings.vignette === 'spray' ? 1 : 0;
     this.ring.visible = !!this.world.session && uAlpha.value > 0.01;
@@ -271,4 +279,3 @@ function createRing(): Mesh<CylinderGeometry, ShaderMaterial> {
   mesh.position.z = -0.15;
   return mesh;
 }
-

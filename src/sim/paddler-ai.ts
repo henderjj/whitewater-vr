@@ -25,6 +25,9 @@ const BAIL_TO = 18;
 /** Litres a second it bails. */
 export const BAIL_RATE = 6.5;
 
+/** How long the player's blade must be kept still before the computer brakes too, s. */
+const HOLD_SECONDS = 0.45;
+
 const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
 export class ComputerPaddler {
@@ -37,6 +40,8 @@ export class ComputerPaddler {
   private sincePartner = 99;
   private partnerPeriod = EASY_PERIOD;
   private partnerKind: StrokeKind = 'none';
+  private seen: StrokeKind = 'none';
+  private seenFor = 0;
   private lastStrokes = 0;
   private overboardFor = 0;
 
@@ -58,7 +63,11 @@ export class ComputerPaddler {
       this.sincePartner = 0;
       if (arm.phase > 0.45) arm.catchNow();
     }
-    if (blade.under > 0.2 && blade.strength > 0.2) this.partnerKind = blade.kind;
+    // Every stroke stops for a moment as it goes in and comes out: only a blade kept still is braking.
+    this.seenFor = blade.kind === this.seen ? this.seenFor + dt : 0;
+    this.seen = blade.kind;
+    const clear = blade.kind === 'hold' ? HOLD_SECONDS : 0.06;
+    if (blade.under > 0.2 && blade.strength > 0.2 && this.seenFor > clear) this.partnerKind = blade.kind;
     const partnerSide: Side = blade.x < 0 ? 'left' : 'right';
     const active = this.sincePartner < this.partnerPeriod * 1.35 || blade.under > 0;
 

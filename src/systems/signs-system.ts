@@ -10,8 +10,18 @@ import { drawSignBackground, FloatingSign } from './floating-sign.js';
 import { netLink } from './net-system.js';
 import { paddling } from './paddle-system.js';
 
-const MEDAL_NAMES: Readonly<Record<RunResult['medal'], string>> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze', none: 'No medal this time' };
-const MEDAL_COLORS: Readonly<Record<RunResult['medal'], string>> = { gold: '#f2c14e', silver: '#d5dce3', bronze: '#d0905a', none: '#9aa3ab' };
+const MEDAL_NAMES: Readonly<Record<RunResult['medal'], string>> = {
+  gold: 'Gold',
+  silver: 'Silver',
+  bronze: 'Bronze',
+  none: 'No medal this time',
+};
+const MEDAL_COLORS: Readonly<Record<RunResult['medal'], string>> = {
+  gold: '#f2c14e',
+  silver: '#d5dce3',
+  bronze: '#d0905a',
+  none: '#9aa3ab',
+};
 /** A tip must have been wanted this long before it shows, s: most troubles pass by themselves. */
 const TIP_DELAY = 0.7;
 
@@ -87,14 +97,15 @@ export class SignsSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.25);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.25);
     if (this.gen !== game.gen) {
       this.gen = game.gen;
       this.lessons.reset();
     }
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     const head = immersive ? this.player.head : this.camera;
-    const playing = !game.holding;
+    const playing = !game.holding && !game.menuOpen;
     this.drawSlate();
     this.showTip(playing, dt);
     if (this.tip.visible) this.tip.follow(head, dt);
@@ -196,7 +207,11 @@ export class SignsSystem extends createSystem({}) {
     ctx.fillStyle = '#f2c14e';
     ctx.fillText(newBest ? 'Your best run yet. Race its ghost next time.' : best ? `Best: ${clockText(best.total)}` : '', width / 2, 382);
     ctx.fillStyle = '#d9cfbb';
-    ctx.fillText(paddling.scripted ? 'Press M to run it again or pick another river' : 'Press Y to run it again or pick another river', width / 2, 452);
+    ctx.fillText(
+      paddling.scripted ? 'Press M to run it again or pick another river' : 'Press Y to run it again or pick another river',
+      width / 2,
+      452,
+    );
     this.result.refresh();
   }
 }
@@ -215,4 +230,3 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, most: number): string
   if (line) lines.push(line);
   return lines;
 }
-

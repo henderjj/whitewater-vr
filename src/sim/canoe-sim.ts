@@ -485,4 +485,3 @@ export function clampLean(lean: number): number {
   if (a <= LEAN_DEAD) return 0;
   return Math.sign(lean) * (Math.min(a, LEAN_MAX) - LEAN_DEAD);
 }
-

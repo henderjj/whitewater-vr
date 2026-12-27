@@ -143,7 +143,11 @@ export class PaddleSystem extends createSystem({}) {
         return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
-      computer: () => ({ kind: this.computers[crewSeat()].arm.kind, side: this.computers[crewSeat()].arm.side, chore: paddling.computerChore }),
+      computer: () => ({
+        kind: this.computers[crewSeat()].arm.kind,
+        side: this.computers[crewSeat()].arm.side,
+        chore: paddling.computerChore,
+      }),
       get received() {
         return self.received;
       },
@@ -185,7 +189,8 @@ export class PaddleSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.1);
     paddling.time += dt;
     const { sim } = game;
     const mine = game.mySeat;

@@ -392,7 +392,8 @@ export class River {
         const b = Math.abs(n - f.n);
         if (a > 0 && a < f.length) {
           const long = 3.4 + f.height * 4;
-          const env = smooth(0, long * 0.7, a) * (1 - smooth(f.length * 0.55, f.length, a)) * (1 - smooth(f.width * 0.3, f.width * 0.62, b));
+          const env =
+            smooth(0, long * 0.7, a) * (1 - smooth(f.length * 0.55, f.length, a)) * (1 - smooth(f.width * 0.3, f.width * 0.62, b));
           const h = f.height * this.power * env;
           const c = Math.cos((a / long) * 2 * Math.PI);
           wave += h * 0.5 * c;

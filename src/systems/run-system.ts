@@ -118,7 +118,8 @@ export class RunSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), MAX_STEP);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, MAX_STEP);
     this.meet();
     if (this.next) {
       game.dark = 1;
@@ -128,7 +129,7 @@ export class RunSystem extends createSystem({}) {
     }
     const { sim, run } = game;
     game.dark = run.phase === 'capsized' ? 1 : 0;
-    const frozen = crewPresence.paused || game.holding;
+    const frozen = crewPresence.paused || game.holding || (game.menuOpen && !netLink.connected);
     if (!frozen) {
       if (netLink.isHost) this.lead(dt);
       else this.follow(dt);
@@ -440,7 +441,13 @@ export class RunSystem extends createSystem({}) {
     const config = readConfig(e.config);
     if (!config) return;
     const { config: had } = game;
-    if (e.gen !== game.gen || config.river !== had.river || config.level !== had.level || config.boat !== had.boat || config.comfort !== had.comfort) {
+    if (
+      e.gen !== game.gen ||
+      config.river !== had.river ||
+      config.level !== had.level ||
+      config.boat !== had.boat ||
+      config.comfort !== had.comfort
+    ) {
       game.gen = Number(e.gen);
       this.setUp(config);
     } else if (config.hostSeat !== had.hostSeat) {

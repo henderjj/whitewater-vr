@@ -129,7 +129,8 @@ export class SoundSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.1);
     const ctx = this.ctx;
     this.hitWait -= dt;
     if (!ctx || ctx.state !== 'running') return;
@@ -250,4 +251,3 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   }
   return buffer;
 }
-

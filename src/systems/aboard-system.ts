@@ -80,7 +80,8 @@ export class AboardSystem extends createSystem({}) {
   }
 
   update(iwsdkDelta: number, time: number): void {
-    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    const delta = frameDelta(iwsdkDelta, time);
+    const dt = Math.min(delta, 0.1);
     const { sim, run } = game;
     const mine = game.mySeat;
     const theirs = crewSeat();

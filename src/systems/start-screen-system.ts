@@ -83,7 +83,12 @@ export class StartScreenSystem extends createSystem({}) {
         this.showRiver(i);
       });
     });
-    this.showRiver(Math.max(0, RIVERS.findIndex((river) => river.id === game.config.river)));
+    this.showRiver(
+      Math.max(
+        0,
+        RIVERS.findIndex((river) => river.id === game.config.river),
+      ),
+    );
     ui.on('start-solo', () => this.playAs('solo'));
     ui.on('start-practice', () => this.startCrew('practice'));
     ui.on('start-host', () => this.startCrew('host'));

@@ -52,7 +52,10 @@ export class Lessons {
 }
 
 const LESSON_WORDS: Readonly<Record<Lesson, readonly [hands: string, keys: string]>> = {
-  forward: ['Forward stroke: reach ahead, put the blade in, pull it back past your hip', 'Forward stroke: hold D (right side) or A (left side)'],
+  forward: [
+    'Forward stroke: reach ahead, put the blade in, pull it back past your hip',
+    'Forward stroke: hold D (right side) or A (left side)',
+  ],
   draw: ['Turn: reach out to the side and pull the blade in towards you', 'Turn: hold E or Q to draw the blade in towards you'],
   pry: ['The other way: blade in beside you, then push it away', 'The other way: hold C or Z to push the blade away'],
   hold: ['Brake: hold the blade still in the water', 'Brake: hold Space'],
@@ -64,7 +67,9 @@ export function tipFor(t: TipState, lessons: Lessons): string {
   if (t.phase === 'capsized' || t.phase === 'finished') return '';
   if (sim.overboard === t.mine) return 'Hold on, your crewmate is pulling you in';
   if (sim.overboard !== null) {
-    return t.keys ? 'Your crewmate is in the water: hold F to pull them in' : 'Your crewmate is in the water: reach over the side to them and squeeze';
+    return t.keys
+      ? 'Your crewmate is in the water: hold F to pull them in'
+      : 'Your crewmate is in the water: reach over the side to them and squeeze';
   }
   if (sim.pinned >= 0) {
     const side = sim.pinSide > 0 ? 'right' : 'left';
@@ -72,7 +77,9 @@ export function tipFor(t: TipState, lessons: Lessons): string {
     return `Stuck on a rock: both lean ${side}, towards it, and shove with your paddles`;
   }
   if (sim.water > TIP_WATER) {
-    return t.keys ? 'Taking on water: hold B to bail' : 'Taking on water: take the yellow jug by your left hip, scoop low, tip it over the side';
+    return t.keys
+      ? 'Taking on water: hold B to bail'
+      : 'Taking on water: take the yellow jug by your left hip, scoop low, tip it over the side';
   }
   if (t.moored && !t.keys && !sim.crew[t.mine].paddle.held) return 'Squeeze both grips to take your paddle';
   const lesson = t.lake || t.moored ? lessons.current : null;

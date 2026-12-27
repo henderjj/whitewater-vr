@@ -13,7 +13,7 @@ import {
   POSE_PACKET_BYTES,
   seqNewer,
 } from '../net/pose-codec.js';
-import { copyAvatar, copyPose, PoseBuffer } from '../net/pose-buffer.js';
+import { copyAvatar, PoseBuffer } from '../net/pose-buffer.js';
 import { Voice } from '../net/voice.js';
 import { CREW_COLORS, PaddlerFigure } from '../scene-assets/avatar.scene-asset.js';
 import { copyCurls, createFingerCurls, type FingerCurls, setCurls } from '../sim/hand-pose.js';
