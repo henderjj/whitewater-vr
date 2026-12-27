@@ -1,4 +1,4 @@
-import { type BufferGeometry, createSystem, Euler, Mesh, Object3D, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
+import { createSystem, Euler, Object3D, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
 import { crewControls } from '../net/crew-controls.js';
 import { LobbyUi } from '../net/lobby-ui.js';
 import { normaliseRoomCode } from '../net/lobby-protocol.js';
@@ -15,20 +15,10 @@ import {
 } from '../net/pose-codec.js';
 import { copyAvatar, copyPose, PoseBuffer } from '../net/pose-buffer.js';
 import { Voice } from '../net/voice.js';
-import {
-  createAvatarHand,
-  createAvatarHead,
-  createAvatarLegs,
-  avatarTorsoGeometry,
-  crewCoat,
-  createAvatarTorso,
-  CREW_COLORS,
-  HIP_BELOW_EYES,
-  LEG_LENGTH,
-} from '../scene-assets/avatar.scene-asset.js';
-import type { PosedHand } from '../scene-assets/hand.scene-asset.js';
+import { CREW_COLORS, PaddlerFigure } from '../scene-assets/avatar.scene-asset.js';
 import { copyCurls, createFingerCurls, type FingerCurls, setCurls } from '../sim/hand-pose.js';
 import { settings } from '../settings.js';
+import { crewSeat, game } from '../game-state.js';
 import { crewPresence } from '../net/crew-presence.js';
 import { handCurls, handUse } from './grip-system.js';
 import { HoldKind, LockedHand } from './hand-lock.js';
@@ -41,14 +31,13 @@ import { frameDelta } from '../sim/frame-clock.js';
 /**
  * Two players in one place. Sends this player's head and hands 45 times a
  * second over the unreliable channel, and draws the crewmate from a jitter
- * buffer a little in the past so they move smoothly. Poses are in scene
- * space. If your game has a moving vehicle, keep the vehicle still at the
- * origin and move the world round it instead, so poses stay in the
- * vehicle's space and the deck and crewmate never judder against each other.
+ * buffer a little in the past so they move smoothly. Poses are in canoe
+ * space: the canoe stays at the origin and the river moves past it, so the
+ * canoe and the crewmate never judder against each other.
  *
  * The start screen creates or joins a room (through `crewControls`);
  * `?room=ABCD` in the URL joins on load. With no room the game is solo and
- * nothing here runs.
+ * this only draws the computer paddler (`netLink.puppet`).
  *
  * Voice goes on the same connection (see src/net/voice.ts): the
  * crewmate's voice is placed at their mouth and heard from this player's
@@ -57,20 +46,11 @@ import { frameDelta } from '../sim/frame-clock.js';
  */
 
 const SEND_HZ = 45;
-/**
- * How far a scripted hand's grip is pitched back from level, rad: with the
- * controller's handle tilted forward like this, the glove's cuff lies
- * level (see the grip space in hand.scene-asset.ts).
- */
-const SCRIPTED_GRIP_PITCH = 0.9;
 const STATS_LOG_MS = 5000;
-/** Finger curls sent for a scripted hand: closed while it holds something, else relaxed. */
-const SCRIPTED_HOLDING = createFingerCurls(1, 1, 1);
-const SCRIPTED_RELAXED = createFingerCurls(0.35, 0.35, 0.3);
 /** Where this player's coat colour is kept in the browser. */
-const COLOR_KEY = 'coop-vr.colour';
+const COLOR_KEY = 'whitewater.colour';
 /** The window event that opens the game menu (from the flat page's panel). */
-export const OPEN_MENU_EVENT = 'coop-vr:open-menu';
+export const OPEN_MENU_EVENT = 'whitewater:open-menu';
 
 /** The coat colour picked before, or a random one (kept for next time). */
 function loadCrewColor(): number {
@@ -101,30 +81,34 @@ export function bufferDelayMs(packetIntervalMs: number, arrivalJitterMs: number)
   return Math.min(200, Math.max(30, 1.5 * packetIntervalMs + 3 * arrivalJitterMs + 5));
 }
 
-/** Pose flag bits: hand tracked (0, 1). Bits 2 to 7 are free for your game (netLink.extraFlags). */
+/** Pose flag bits: hand tracked (0, 1). */
 export const FLAG_LEFT_TRACKED = 1;
 export const FLAG_RIGHT_TRACKED = 2;
 
 /**
  * What a hand holds, as a HoldKind, for grip locking and for the crewmate to
  * see: from the name a system put in `handUse` (this player's own hands).
- * Add a case for each handle your game adds to HoldKind.
  */
 export function holdKindOf(use: string | null): number {
   switch (use) {
-    case 'block':
-      return HoldKind.Block;
+    case 'paddle-top':
+      return HoldKind.PaddleTop;
+    case 'paddle-low':
+      return HoldKind.PaddleLow;
+    case 'bailer':
+      return HoldKind.Bailer;
+    case 'mate':
+      return HoldKind.Mate;
     default:
       return HoldKind.None;
   }
 }
 
 /**
- * What other systems (shared objects, loose objects, the practice crewmate) need from the
- * network, without reaching into NetSystem: connection state, the crewmate's
- * pose as drawn this frame and the local time it describes, extra pose flags
- * and hand positions to send, a way to send packets, and handlers for packet
- * types other than poses.
+ * What other systems need from the network, without reaching into NetSystem:
+ * connection state, the crewmate's pose as drawn this frame and the local
+ * time it describes, scripted head and hands to send, a way to send packets,
+ * and handlers for packet types other than poses.
  */
 export const netLink = {
   connected: false,
@@ -134,24 +118,15 @@ export const netLink = {
   haveRemote: false,
   /** Local time the drawn crewmate pose describes, ms. */
   remoteAtMs: Number.NaN,
-  /** Extra flag bits OR-ed into this player's pose packets, one entry per system. */
-  extraFlags: {} as Record<string, number>,
+  /** The crewmate is drawn: over the network, or the computer paddler. */
+  crewDrawn: false,
+  /** Playing solo: fills in the computer paddler's pose (PaddleSystem), or null for nobody. */
+  puppet: null as ((out: AvatarPose) => void) | null,
   /**
-   * Hand poses to send instead of the tracked ones (tests without a headset),
-   * as functions of the send time so the pose matches its timestamp, or null.
+   * Fills in this player's head and hands when they have no headset on (the
+   * keyboard, the practice crewmate, tests), or null to send what is tracked.
    */
-  handOverride: {
-    left: null as ((nowMs: number) => PoseSample) | null,
-    right: null as ((nowMs: number) => PoseSample) | null,
-  },
-  /** A scripted hand is squeezing (holding a block), so it is sent as a fist. */
-  scriptedSqueeze: { left: false, right: false },
-  /** A head pose to send instead of the camera's (the practice crewmate), or null. */
-  headOverride: null as ((nowMs: number) => PoseSample) | null,
-  /** Where this player's feet are, m above the deck (0 unless your game lifts the player: a ladder, a lift). */
-  feet: 0,
-  /** Feet to send instead (the practice crewmate), or null. */
-  feetOverride: null as ((nowMs: number) => number) | null,
+  script: null as ((out: AvatarPose) => void) | null,
   send: (_buffer: ArrayBuffer, _length: number): void => undefined,
   /** The clock offset to the crewmate is known (packet times can be placed). */
   clockSynced: false,
@@ -237,11 +212,7 @@ export class NetSystem extends createSystem({}) {
   private crewAway = false;
   private sentAway: boolean | null = null;
   private lastTransit = Number.NaN;
-  private head!: Mesh;
-  private torso!: Mesh;
-  private legs!: Mesh;
-  private leftHand!: PosedHand;
-  private rightHand!: PosedHand;
+  private figure!: PaddlerFigure;
   /** Grip locking for the crewmate's hands, and their curls as drawn. */
   private crewLocks = { left: new LockedHand('left'), right: new LockedHand('right') };
   private crewCurls = { left: createFingerCurls(), right: createFingerCurls() };
@@ -249,9 +220,6 @@ export class NetSystem extends createSystem({}) {
   private tmpQuat = new Quaternion();
   private tmpScale = new Vector3();
   private tmpEuler = new Euler(0, 0, 0, 'YXZ');
-  private scriptedGrip = new Quaternion();
-  private readonly gripPitch = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), SCRIPTED_GRIP_PITCH);
-  private readonly yAxis = new Vector3(0, 1, 0);
   private debug!: NetDebug;
   private voice!: Voice;
   private listenerPos = new Vector3();
@@ -358,8 +326,8 @@ export class NetSystem extends createSystem({}) {
       },
       remotePose: () => (this.haveRemote ? this.remote : null),
       crewHands: () => ({
-        left: this.leftHand.fistCentre(new Vector3()).toArray(),
-        right: this.rightHand.fistCentre(new Vector3()).toArray(),
+        left: this.figure.hands.left.fistCentre(new Vector3()).toArray(),
+        right: this.figure.hands.right.fistCentre(new Vector3()).toArray(),
       }),
       get color() {
         return self.color;
@@ -563,13 +531,7 @@ export class NetSystem extends createSystem({}) {
   /** Dress the crewmate in coat colour `index`. */
   private recolorRemote(index: number): void {
     this.remoteColor = index;
-    const swap = (mesh: Mesh, geometry: BufferGeometry) => {
-      mesh.geometry.dispose();
-      mesh.geometry = geometry;
-    };
-    swap(this.torso, avatarTorsoGeometry(index));
-    this.leftHand.setCoat(crewCoat(index));
-    this.rightHand.setCoat(crewCoat(index));
+    this.figure.setColor(index);
   }
 
   private async logStats(): Promise<void> {
@@ -592,13 +554,8 @@ export class NetSystem extends createSystem({}) {
 
   private createRemoteAvatar(): void {
     // Until the crewmate says which coat colour they picked.
-    const index = this.remoteColor;
-    this.head = createAvatarHead(index);
-    this.torso = createAvatarTorso(index);
-    this.legs = createAvatarLegs(index);
-    this.leftHand = createAvatarHand(index, 'left');
-    this.rightHand = createAvatarHand(index, 'right');
-    for (const mesh of [this.head, this.torso, this.legs, this.leftHand.mesh, this.rightHand.mesh]) {
+    this.figure = new PaddlerFigure(this.remoteColor);
+    for (const mesh of this.figure.meshes) {
       mesh.visible = false;
       this.world.createTransformEntity(mesh);
     }
@@ -660,8 +617,12 @@ export class NetSystem extends createSystem({}) {
     const now = performance.now();
     this.updatePresence(session.state, now);
     if (session.state !== 'connected') {
-      if (this.head.visible) {
-        this.setRemoteVisible(false, 0);
+      netLink.crewDrawn = netLink.puppet !== null;
+      if (netLink.puppet) {
+        netLink.puppet(this.remote);
+        this.applyRemote();
+      } else if (this.figure.head.visible) {
+        this.figure.setVisible(false, false, false);
       }
       return;
     }
@@ -678,35 +639,9 @@ export class NetSystem extends createSystem({}) {
       if (test !== null) {
         copyAvatar(withFingers(typeof test === 'function' ? test(now) : test), this.local);
       }
-      for (const key in netLink.extraFlags) {
-        pose.flags |= netLink.extraFlags[key];
-      }
-      if (netLink.headOverride) {
-        copyPose(netLink.headOverride(now), pose.head);
-      }
-      if (netLink.handOverride.left || netLink.handOverride.right) {
-        // Scripted hands (the practice crewmate, tests) give only a position:
-        // hold them as a player would, facing the way the head does.
-        this.tmpQuat.set(pose.head.qx, pose.head.qy, pose.head.qz, pose.head.qw);
-        this.tmpEuler.setFromQuaternion(this.tmpQuat, 'YXZ');
-        this.scriptedGrip.setFromAxisAngle(this.yAxis, this.tmpEuler.y).multiply(this.gripPitch);
-      }
-      if (netLink.handOverride.left) {
-        copyPose(netLink.handOverride.left(now), pose.left);
-        this.holdScripted(pose.left);
-        const holding = netLink.scriptedSqueeze.left;
-        copyCurls(holding ? SCRIPTED_HOLDING : SCRIPTED_RELAXED, pose.leftFingers);
-      }
-      if (netLink.handOverride.right) {
-        copyPose(netLink.handOverride.right(now), pose.right);
-        this.holdScripted(pose.right);
-        const holding = netLink.scriptedSqueeze.right;
-        copyCurls(holding ? SCRIPTED_HOLDING : SCRIPTED_RELAXED, pose.rightFingers);
-      }
-      // A test pose's hands hold nothing.
-      pose.holds = test === null ? holdKindOf(handUse.left) | (holdKindOf(handUse.right) << 4) : 0;
-      if (test === null || netLink.feetOverride) {
-        pose.feet = netLink.feetOverride ? netLink.feetOverride(now) : netLink.feet;
+      if (test === null) {
+        pose.holds = holdKindOf(handUse.left) | (holdKindOf(handUse.right) << 4);
+        netLink.script?.(pose);
       }
       const length = encodePose(this.sendBuffer, this.seq, now, pose);
       this.seq = (this.seq + 1) & 0xffff;
@@ -715,10 +650,12 @@ export class NetSystem extends createSystem({}) {
     }
 
     // Draw the crewmate a little in the past.
+    netLink.crewDrawn = false;
     this.delayMs = Math.max(0, this.transit) + bufferDelayMs(this.packetInterval, this.arrivalJitter);
     if (this.buffer.count > 0 && this.buffer.sample(performance.now() - this.delayMs, this.remote)) {
       this.haveRemote = true;
       netLink.haveRemote = true;
+      netLink.crewDrawn = true;
       netLink.remoteAtMs = performance.now() - this.delayMs;
       this.applyRemote();
       this.placeVoice();
@@ -743,13 +680,6 @@ export class NetSystem extends createSystem({}) {
     this.voice.setSource(this.mouth);
   }
 
-  private holdScripted(hand: PoseSample): void {
-    hand.qx = this.scriptedGrip.x;
-    hand.qy = this.scriptedGrip.y;
-    hand.qz = this.scriptedGrip.z;
-    hand.qw = this.scriptedGrip.w;
-  }
-
   private readLocalPose(): AvatarPose {
     const player = this.player;
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
@@ -770,38 +700,33 @@ export class NetSystem extends createSystem({}) {
     return this.local;
   }
 
+  /** Draw the crewmate at `this.remote`: head and body now, hands and arms once they are locked to what they hold. */
   private applyRemote(): void {
     const r = this.remote;
-    setFromPose(this.head, r.head);
-    // Torso: its mesh hangs below the head origin and turns only with the head's yaw.
-    this.torso.position.set(r.head.px, r.head.py, r.head.pz);
+    const f = this.figure;
+    f.seat = crewSeat();
+    f.swimming = game.sim.overboard === f.seat;
+    setFromPose(f.head, r.head);
     this.tmpQuat.set(r.head.qx, r.head.qy, r.head.qz, r.head.qw);
     this.tmpEuler.setFromQuaternion(this.tmpQuat, 'YXZ');
-    this.torso.rotation.set(0, this.tmpEuler.y, 0);
-    // Legs stand on the deck (or wherever their feet are) under the torso
-    // and stretch or squash to reach it, so a crouching or seated crewmate
-    // never sinks into the floor.
-    const feet = Math.max(0, r.feet);
-    this.legs.position.set(r.head.px, feet, r.head.pz);
-    this.legs.rotation.set(0, this.tmpEuler.y, 0);
-    this.legs.scale.y = Math.min(1.3, Math.max(0.3, (r.head.py - feet - HIP_BELOW_EYES) / LEG_LENGTH));
-    setFromPose(this.leftHand.mesh, r.left);
-    setFromPose(this.rightHand.mesh, r.right);
-    // Their fingers are posed, and hands locked to what they hold, in lockCrewHands.
-    this.setRemoteVisible(true, r.flags);
+    f.poseBody(this.tmpEuler.y);
+    setFromPose(f.hands.left.mesh, r.left);
+    setFromPose(f.hands.right.mesh, r.right);
+    f.setVisible(true, (r.flags & FLAG_LEFT_TRACKED) !== 0, (r.flags & FLAG_RIGHT_TRACKED) !== 0);
   }
 
   /**
-   * Draw the crewmate's hands on whatever they hold (grip locking). Run late
-   * in the frame (OwnHandsSystem calls it), once the controls have moved.
+   * Draw the crewmate's hands on whatever they hold (grip locking), and the
+   * arms that reach them. Run late in the frame (OwnHandsSystem calls it),
+   * once the paddle has moved.
    */
   lockCrewHands(dt: number): void {
-    if (!netLink.haveRemote) {
+    if (!netLink.crewDrawn) {
       return;
     }
     const r = this.remote;
-    for (const side of ['left', 'right'] as const) {
-      const hand = side === 'left' ? this.leftHand : this.rightHand;
+    for (const side of SIDES) {
+      const hand = this.figure.hands[side];
       if (!hand.mesh.visible) {
         continue;
       }
@@ -813,16 +738,11 @@ export class NetSystem extends createSystem({}) {
       this.crewLocks[side].update(dt, kind, this.tmpPos, this.tmpQuat, hand.mesh.position, hand.mesh.quaternion, curls);
       hand.pose(curls);
     }
-  }
-
-  private setRemoteVisible(visible: boolean, flags: number): void {
-    this.head.visible = visible;
-    this.torso.visible = visible;
-    this.legs.visible = visible;
-    this.leftHand.mesh.visible = visible && (flags & FLAG_LEFT_TRACKED) !== 0;
-    this.rightHand.mesh.visible = visible && (flags & FLAG_RIGHT_TRACKED) !== 0;
+    this.figure.reach();
   }
 }
+
+const SIDES = ['left', 'right'] as const;
 
 /** A test pose from a script may leave out the fingers: draw those hands as fists. */
 function withFingers(pose: AvatarPose): AvatarPose {
@@ -830,7 +750,6 @@ function withFingers(pose: AvatarPose): AvatarPose {
   p.leftFingers ??= setCurls({} as FingerCurls, 1, 1, 1);
   p.rightFingers ??= setCurls({} as FingerCurls, 1, 1, 1);
   p.holds ??= 0;
-  p.feet ??= 0;
   return p;
 }
 

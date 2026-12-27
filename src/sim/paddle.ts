@@ -1,0 +1,280 @@
+/**
+ * The paddle: where it is from where the hands are, and the push its blade
+ * gives the canoe. Engine-free. All positions are canoe space
+ * (src/sim/canoe.ts).
+ *
+ * It is one rigid stick. The higher hand holds the T-grip and the lower one
+ * sets which way the shaft points; if the real hands drift apart the paddle
+ * keeps its length and the gloves stay on it. Lifting it over the boat and
+ * raising the other hand swaps which is on top.
+ *
+ * The water is forgiving on purpose: the game reads what a stroke is meant
+ * to do (docs/paddling.md) and turns that into a force with a ceiling, so a
+ * gentle, steady stroke does as much as a hard one.
+ */
+
+import { SEAT_Z, type Seat, WATERLINE } from './canoe.js';
+
+/** Tip to grip, m. */
+export const PADDLE_LENGTH = 1.45;
+export const BLADE_LENGTH = 0.5;
+/** Where the lower hand may sit along the shaft from the T-grip, m. */
+export const LOWER_HAND_MIN = 0.3;
+export const LOWER_HAND_MAX = 0.88;
+/** The lower hand must rise this far above the other to become the top one, m. */
+const SWAP_HEIGHT = 0.1;
+/** Hands closer than this say nothing about which way the paddle points, m. */
+const MIN_SPREAD = 0.15;
+/** How much of a stroke's push one hand alone can give. */
+export const ONE_HAND_POWER = 0.4;
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** One paddler's paddle, as the simulation and the crewmate need to know it. */
+export interface PaddleState {
+  /** In the hands (one or both), rather than clipped to the gunwale. */
+  held: boolean;
+  /** 1 with both hands on it, less with one. */
+  power: number;
+  /** The T-grip's middle. */
+  grip: Vec3;
+  /** Unit vector from the grip towards the blade. */
+  dir: Vec3;
+  /** The blade's middle moving relative to the canoe, m/s. */
+  vel: Vec3;
+}
+
+export function createPaddle(seat: Seat): PaddleState {
+  const paddle: PaddleState = {
+    held: false,
+    power: 0,
+    grip: { x: 0, y: 0, z: 0 },
+    dir: { x: 0, y: -1, z: 0 },
+    vel: { x: 0, y: 0, z: 0 },
+  };
+  stowPaddle(paddle, seat);
+  return paddle;
+}
+
+/** Clip the paddle along the right gunwale, where a free hand finds it. */
+export function stowPaddle(p: PaddleState, seat: Seat): void {
+  p.held = false;
+  p.power = 0;
+  p.grip.x = 0.36;
+  p.grip.y = 0.41;
+  p.grip.z = SEAT_Z[seat] - 0.55 + PADDLE_LENGTH / 2;
+  p.dir.x = seat === 'bow' ? -0.06 : 0.02;
+  p.dir.y = 0;
+  p.dir.z = -1;
+  normalise(p.dir);
+  p.vel.x = p.vel.y = p.vel.z = 0;
+}
+
+function normalise(v: Vec3): void {
+  const l = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1;
+  v.x /= l;
+  v.y /= l;
+  v.z /= l;
+}
+
+export type Side = 'left' | 'right';
+
+/** Works out the paddle from the two hands, frame by frame. */
+export class PaddleHands {
+  /** Which hand has the T-grip. */
+  top: Side = 'left';
+  /** How far down the shaft the lower hand is, m. */
+  spread = 0.62;
+  private wasHeld = false;
+  private lastX = 0;
+  private lastY = 0;
+  private lastZ = 0;
+
+  /**
+   * `left` and `right` are the middles of the fists, or null for a hand that
+   * is not holding on.
+   */
+  update(out: PaddleState, left: Vec3 | null, right: Vec3 | null, seat: Seat, dt: number): void {
+    if (!left && !right) {
+      stowPaddle(out, seat);
+      this.wasHeld = false;
+      return;
+    }
+    if (left && right) {
+      if (!this.wasHeld || out.power < 1) {
+        this.top = left.y >= right.y ? 'left' : 'right';
+      } else if (this.top === 'left' ? right.y > left.y + SWAP_HEIGHT : left.y > right.y + SWAP_HEIGHT) {
+        this.top = this.top === 'left' ? 'right' : 'left';
+      }
+      const top = this.top === 'left' ? left : right;
+      const low = this.top === 'left' ? right : left;
+      const dx = low.x - top.x;
+      const dy = low.y - top.y;
+      const dz = low.z - top.z;
+      const apart = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (apart > MIN_SPREAD) {
+        out.dir.x = dx / apart;
+        out.dir.y = dy / apart;
+        out.dir.z = dz / apart;
+        this.spread = Math.min(LOWER_HAND_MAX, Math.max(LOWER_HAND_MIN, apart));
+      } else if (!this.wasHeld) {
+        out.dir.x = 0;
+        out.dir.y = -1;
+        out.dir.z = 0;
+      }
+      out.grip.x = top.x;
+      out.grip.y = top.y;
+      out.grip.z = top.z;
+      out.power = 1;
+    } else {
+      // One hand: the paddle keeps pointing the way it did and goes with that hand.
+      const side: Side = left ? 'left' : 'right';
+      const hand = (left ?? right)!;
+      if (!this.wasHeld) {
+        this.top = side;
+        out.dir.x = side === 'left' ? 0.35 : -0.35;
+        out.dir.y = -0.8;
+        out.dir.z = -0.35;
+        normalise(out.dir);
+      }
+      const back = this.top === side ? 0 : this.spread;
+      out.grip.x = hand.x - out.dir.x * back;
+      out.grip.y = hand.y - out.dir.y * back;
+      out.grip.z = hand.z - out.dir.z * back;
+      out.power = ONE_HAND_POWER;
+    }
+    out.held = true;
+    const reach = PADDLE_LENGTH - BLADE_LENGTH / 2;
+    const x = out.grip.x + out.dir.x * reach;
+    const y = out.grip.y + out.dir.y * reach;
+    const z = out.grip.z + out.dir.z * reach;
+    if (this.wasHeld && dt > 0) {
+      // Eased over about 40 ms: tracking noise shouldn't shove the boat.
+      const k = Math.min(1, dt / 0.04);
+      out.vel.x += (clampSpeed((x - this.lastX) / dt) - out.vel.x) * k;
+      out.vel.y += (clampSpeed((y - this.lastY) / dt) - out.vel.y) * k;
+      out.vel.z += (clampSpeed((z - this.lastZ) / dt) - out.vel.z) * k;
+    } else {
+      out.vel.x = out.vel.y = out.vel.z = 0;
+    }
+    this.lastX = x;
+    this.lastY = y;
+    this.lastZ = z;
+    this.wasHeld = true;
+  }
+}
+
+const clampSpeed = (v: number): number => (v > 5 ? 5 : v < -5 ? -5 : v);
+
+/** What a stroke is meant to do, as the game reads it. */
+export type StrokeKind = 'none' | 'forward' | 'back' | 'draw' | 'pry' | 'rudder' | 'hold';
+
+/** The most one blade can push, N. */
+export const MAX_FORCE = 135;
+/** Blade speed that gets the full push, m/s: a gentle, steady pull. */
+const FULL_SPEED = 1.0;
+/** A stroke's push fades once it has given this much, N·s, so a long haul gains nothing. */
+export const STROKE_IMPULSE = 95;
+/** How much of the canoe's own speed a moving blade feels: all of it would make a fast canoe hard to paddle. */
+const SPEED_FELT = 0.3;
+/** The shaft's outward angle that steers nowhere when trailing it as a rudder, rad. */
+const RUDDER_NEUTRAL = 0.2;
+
+/** One blade in the water, followed through each stroke. */
+export class Blade {
+  kind: StrokeKind = 'none';
+  /** Push on the canoe, N, canoe space, and where it acts. */
+  fx = 0;
+  fz = 0;
+  x = 0;
+  z = 0;
+  /** How much of the blade is under, 0 to 1. */
+  under = 0;
+  /** The push against its ceiling, 0 to 1 (the controllers buzz with it). */
+  strength = 0;
+  /** Set for the step in which the blade went in or came out. */
+  caught = false;
+  left = false;
+  /** Strokes since the start, and N·s given in this one. */
+  strokes = 0;
+  given = 0;
+  /** Seconds since it last pushed properly. */
+  idle = 99;
+
+  /**
+   * `slipX`, `slipZ`: the canoe's velocity through the water at the blade,
+   * canoe space, m/s. `surface` is the water's height above the canoe floor.
+   */
+  update(p: PaddleState, seat: Seat, slipX: number, slipZ: number, dt: number, surface = WATERLINE): void {
+    this.caught = false;
+    this.left = false;
+    this.fx = 0;
+    this.fz = 0;
+    this.strength = 0;
+    this.idle += dt;
+    const reach = PADDLE_LENGTH - BLADE_LENGTH / 2;
+    this.x = p.grip.x + p.dir.x * reach;
+    this.z = p.grip.z + p.dir.z * reach;
+    const depth = surface - (p.grip.y + p.dir.y * PADDLE_LENGTH);
+    const wasUnder = this.under > 0;
+    const under = p.held ? Math.min(1, Math.max(0, (depth - (wasUnder ? 0 : 0.04)) / 0.3)) : 0;
+    this.under = under;
+    if (under > 0 && !wasUnder) {
+      this.caught = true;
+      this.given = 0;
+      this.strokes++;
+    } else if (under <= 0) {
+      this.left = wasUnder;
+      this.kind = 'none';
+      return;
+    }
+    // A blade over the hull is resting on the boat, not in the water.
+    const side = this.x < 0 ? -1 : 1;
+    const vx = p.vel.x;
+    const vz = p.vel.z;
+    const speed = Math.sqrt(vx * vx + vz * vz);
+    const forwardSpeed = -slipZ;
+    const trailing = p.dir.z > 0.4 && this.z > SEAT_Z[seat] + 0.35;
+    if (trailing && speed < 0.75) {
+      // Trailed behind as a rudder: turning the blade out swings the bow to that side.
+      this.kind = 'rudder';
+      const out = Math.atan2(p.dir.x * side, p.dir.z) - RUDDER_NEUTRAL;
+      const push = 170 * forwardSpeed * Math.abs(forwardSpeed) * Math.max(-0.7, Math.min(0.7, out));
+      this.fx = -side * clamp(push, MAX_FORCE) * under * p.power;
+      this.fz = 9 * forwardSpeed * Math.abs(forwardSpeed) * under;
+    } else if (speed > 0.25) {
+      const along = Math.abs(vz) > Math.abs(vx);
+      const inwards = vx * side < 0;
+      this.kind = along ? (vz > 0 ? 'forward' : 'back') : inwards ? 'draw' : 'pry';
+      const rx = vx + slipX * SPEED_FELT;
+      const rz = vz + slipZ * SPEED_FELT;
+      const r = Math.sqrt(rx * rx + rz * rz) || 1;
+      const drive = Math.min(1, r / FULL_SPEED);
+      let push = MAX_FORCE * drive * Math.sqrt(drive) * under * p.power;
+      // Dragging the blade forward through the water on the way to the next stroke is not a back stroke.
+      if (this.kind === 'back' && under < 0.6) push *= 0.2;
+      // A pull past the ceiling fades out.
+      push *= 1 - Math.min(0.9, Math.max(0, (this.given - STROKE_IMPULSE) / 40));
+      this.given += push * dt;
+      this.fx = (-rx / r) * push;
+      this.fz = (-rz / r) * push;
+    } else {
+      // Held still in the water: a brake, on that side.
+      this.kind = 'hold';
+      const r = Math.sqrt(slipX * slipX + slipZ * slipZ);
+      const push = Math.min(MAX_FORCE * 0.8, 45 * r * r) * under * p.power;
+      if (r > 1e-3) {
+        this.fx = (-slipX / r) * push;
+        this.fz = (-slipZ / r) * push;
+      }
+    }
+    this.strength = Math.min(1, Math.sqrt(this.fx * this.fx + this.fz * this.fz) / MAX_FORCE);
+    if (this.strength > 0.25) this.idle = 0;
+  }
+}
+
+const clamp = (v: number, most: number): number => (v > most ? most : v < -most ? -most : v);

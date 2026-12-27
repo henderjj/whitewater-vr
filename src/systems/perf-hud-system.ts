@@ -13,7 +13,7 @@ import { changeSetting, LIVE_ITEMS, onSettingChange } from '../live-settings.js'
 import { settings } from '../settings.js';
 import { estimateRefreshHz } from '../perf/refresh-rate.js';
 import { platformInfo, summarize } from '../perf/platform-report.js';
-import { body } from './body-height-system.js';
+import { game } from '../game-state.js';
 import { budgetHz, frameRateInfo } from './frame-rate-system.js';
 import { hapticsSummary } from './haptics.js';
 import { poseName } from '../sim/hand-pose.js';
@@ -238,7 +238,7 @@ export class PerfHudSystem extends createSystem({}) {
       graphTop + graphH + 112,
     );
     ctx.fillText(
-      `rtt ${Number.isNaN(s.rttMs) ? '-' : s.rttMs.toFixed(0) + ' ms'}  eyes ${eyeText(body.eye)}/${eyeText(body.crewEye)} m  ${perf.label}`,
+      `rtt ${Number.isNaN(s.rttMs) ? '-' : s.rttMs.toFixed(0) + ' ms'}  s ${game.sim.s.toFixed(0)} m  ${game.sim.speed.toFixed(1)} m/s  ${game.sim.water.toFixed(0)} L  ${perf.label}`,
       10,
       graphTop + graphH + 138,
     );
@@ -290,9 +290,6 @@ export class PerfHudSystem extends createSystem({}) {
 }
 
 /** An eye height for the HUD: "1.62", or "-" before it's known. */
-function eyeText(eye: number): string {
-  return Number.isNaN(eye) ? '-' : eye.toFixed(2);
-}
 
 function heapMb(): number {
   const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
@@ -304,7 +301,7 @@ function downloadCsv(text: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `coop-vr-perf-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+  link.download = `whitewater-perf-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

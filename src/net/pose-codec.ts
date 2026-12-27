@@ -1,7 +1,7 @@
 /**
  * Compact binary packets for the unreliable data channel. Positions are
- * play-area millimetres in 16-bit integers (±32 m, far more than the deck
- * needs); rotations use the "smallest three" quaternion encoding (drop the
+ * millimetres in canoe space in 16-bit integers (±32 m, far more than a
+ * canoe needs); rotations use the "smallest three" quaternion encoding (drop the
  * largest component, send the other three as 16-bit values plus its index).
  * Pure TypeScript and allocation free when given reusable buffers.
  */
@@ -13,12 +13,11 @@ export const PacketType = {
   Pose: 1,
   Ping: 2,
   Pong: 3,
-  /** A loose object's state from its owner (spike S7). */
-  Object: 4,
-  // Add your game's packets from 5: typically one for each piece of
-  // host-authoritative state that changes every frame (a shared control's
-  // angle, a vehicle's pose), sent at 45 Hz, and one for the guest's hands
-  // on the controls, so the host can simulate them. One-off happenings go
+  /** The host's word on the canoe (src/net/boat-codec.ts). */
+  Boat: 5,
+  /** A player's paddle and lean (src/net/boat-codec.ts). */
+  Paddle: 6,
+  // Add more from 7: state that changes every frame. One-off happenings go
   // as reliable events instead (netLink.sendEvent).
 } as const;
 
@@ -44,8 +43,6 @@ export interface AvatarPose {
   rightFingers: FingerCurls;
   /** What each hand holds (grip locking): the left's kind in the low four bits, the right's in the high (see HoldKind). */
   holds: number;
-  /** Where the feet are, m above the deck: 0 on it, higher when climbing. */
-  feet: number;
 }
 
 export function createPoseSample(): PoseSample {
@@ -61,7 +58,6 @@ export function createAvatarPose(): AvatarPose {
     leftFingers: createFingerCurls(1, 1, 1),
     rightFingers: createFingerCurls(1, 1, 1),
     holds: 0,
-    feet: 0,
   };
 }
 
@@ -72,9 +68,7 @@ export const POSE_PACKET_MIN_BYTES = 8 + 3 * 13;
 /** ... + finger curls u8 × 3 per hand (index, grip, thumb; left then right). */
 const FINGERS_END = POSE_PACKET_MIN_BYTES + 6;
 /** ... + what each hand holds, u8. */
-const HOLDS_END = FINGERS_END + 1;
-/** ... + where the feet are, u8 cm above the deck. */
-export const POSE_PACKET_BYTES = HOLDS_END + 1;
+export const POSE_PACKET_BYTES = FINGERS_END + 1;
 
 function clamp16(v: number): number {
   return v < -32767 ? -32767 : v > 32767 ? 32767 : Math.round(v);
@@ -180,7 +174,6 @@ export function encodePose(buffer: ArrayBuffer, seq: number, timeMs: number, pos
   o = writeFingers(view, o, pose.leftFingers);
   o = writeFingers(view, o, pose.rightFingers);
   view.setUint8(o, pose.holds & 0xff);
-  view.setUint8(o + 1, Math.round(Math.min(2.55, Math.max(0, pose.feet)) * 100));
   return o + 2;
 }
 
@@ -210,8 +203,8 @@ export interface PoseHeader {
 /**
  * Decode a pose packet; returns false if it isn't one. Shorter packets
  * from earlier layouts still decode (the pattern to keep when a packet
- * grows): one without finger curls draws fists, one without hold kinds
- * says nothing held, and one without a feet height has its feet on the deck.
+ * grows): one without finger curls draws fists, and one without hold kinds
+ * says nothing held.
  */
 export function decodePose(view: DataView, header: PoseHeader, out: AvatarPose): boolean {
   if (view.byteLength < POSE_PACKET_MIN_BYTES || view.getUint8(0) !== PacketType.Pose) {
@@ -230,8 +223,7 @@ export function decodePose(view: DataView, header: PoseHeader, out: AvatarPose):
     setFist(out.leftFingers);
     setFist(out.rightFingers);
   }
-  out.holds = view.byteLength >= HOLDS_END ? view.getUint8(o) : 0;
-  out.feet = view.byteLength >= POSE_PACKET_BYTES ? view.getUint8(o + 1) / 100 : 0;
+  out.holds = view.byteLength >= POSE_PACKET_BYTES ? view.getUint8(o) : 0;
   return true;
 }
 
@@ -261,39 +253,4 @@ export function encodePong(buffer: ArrayBuffer, t0: number, t1: number): number 
 export function seqNewer(a: number, b: number): boolean {
   const diff = (a - b) & 0xffff;
   return diff !== 0 && diff < 0x8000;
-}
-
-/** Owner's object state: type(1) id u8(1) epoch u8(1) flags u8(1) time(4) pose(13). */
-export const OBJECT_PACKET_BYTES = 21;
-
-export interface ObjectStatePacket {
-  id: number;
-  /** Ownership epoch the sender owns the object under (see src/net/ownership.ts). */
-  epoch: number;
-  /** Bit 0: held in the sender's hand. */
-  flags: number;
-  timeMs: number;
-  pose: PoseSample;
-}
-
-export function encodeObject(buffer: ArrayBuffer, state: ObjectStatePacket): number {
-  const view = new DataView(buffer);
-  view.setUint8(0, PacketType.Object);
-  view.setUint8(1, state.id & 0xff);
-  view.setUint8(2, state.epoch & 0xff);
-  view.setUint8(3, state.flags & 0xff);
-  view.setUint32(4, Math.floor(state.timeMs) >>> 0);
-  return writePose(view, 8, state.pose);
-}
-
-export function decodeObject(view: DataView, out: ObjectStatePacket): boolean {
-  if (view.byteLength < OBJECT_PACKET_BYTES || view.getUint8(0) !== PacketType.Object) {
-    return false;
-  }
-  out.id = view.getUint8(1);
-  out.epoch = view.getUint8(2);
-  out.flags = view.getUint8(3);
-  out.timeMs = view.getUint32(4);
-  readPose(view, 8, out.pose);
-  return true;
 }

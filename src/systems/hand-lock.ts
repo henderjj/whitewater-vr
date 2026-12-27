@@ -3,12 +3,12 @@ import { FIST_AXIS, FIST_CENTRE } from '../scene-assets/hand.scene-asset.js';
 import type { FingerCurls } from '../sim/hand-pose.js';
 
 /**
- * Grip locking (see docs/hands.md): while a hand holds a handle (a crank, a
- * rope, a lever, a wheel: whatever your game adds), its glove is drawn closed on the handle rather
+ * Grip locking (see docs/hands.md): while a hand holds a handle (the
+ * paddle), its glove is drawn closed on the handle rather
  * than at the controller, with the handle through the middle of the fist,
  * turned only as far as that takes, so it keeps the twist of the player's
  * real hand. It eases between the two over 80 ms on taking hold and letting
- * go. (No arms are drawn, so nothing else decides its angle.)
+ * go.
  *
  * The systems that own the controls say where each one is held by
  * registering a resolver for its kind; OwnHandsSystem locks this player's
@@ -19,13 +19,18 @@ import type { FingerCurls } from '../sim/hand-pose.js';
  * What a hand holds, as sent to the crewmate (four bits per hand, so up to
  * fifteen kinds). Add one per handle your game has, register a resolver for
  * it in the system that owns the handle, and map the system's `handUse` name
- * to it in `holdKindOf` (net-system.ts). Something drawn in the hand (a
- * block, a tool) needs a kind only if the crewmate must see that it is held.
+ * to it in `holdKindOf` (net-system.ts). Something drawn in the hand (the
+ * bailer) needs a kind only if the crewmate must see that it is held.
  */
 export const HoldKind = {
   None: 0,
-  /** A block (ThrowablesSystem): drawn in the hand, so the hand isn't locked. */
-  Block: 1,
+  /** The paddle's T-grip, and its shaft (PaddleSystem). */
+  PaddleTop: 1,
+  PaddleLow: 2,
+  /** The bailer: drawn in the hand, so the hand isn't locked (AboardSystem). */
+  Bailer: 3,
+  /** The swimmer's hand (AboardSystem): not locked either. */
+  Mate: 4,
 } as const;
 
 /**

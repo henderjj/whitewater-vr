@@ -1,0 +1,544 @@
+import { createSystem, Matrix4, Mesh, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
+import { crewSeat, crewWork, game } from '../game-state.js';
+import { decodePaddle, encodePaddle, PADDLE_PACKET_BYTES, type PaddlePacket } from '../net/boat-codec.js';
+import { type AvatarPose, PacketType, type PoseSample } from '../net/pose-codec.js';
+import { createPaddleMesh } from '../scene-assets/canoe.scene-asset.js';
+import { SWIM_EYE, SWIM_OUT } from '../scene-assets/avatar.scene-asset.js';
+import { FIST_CENTRE } from '../scene-assets/hand.scene-asset.js';
+import { settings } from '../settings.js';
+import { SEAT_EYE, SEAT_Z, type Seat, SEATS } from '../sim/canoe.js';
+import { frameDelta } from '../sim/frame-clock.js';
+import {
+  createPaddle,
+  LOWER_HAND_MAX,
+  LOWER_HAND_MIN,
+  PaddleHands,
+  type PaddleState,
+  type Side,
+  stowPaddle,
+  type Vec3,
+} from '../sim/paddle.js';
+import { ComputerPaddler } from '../sim/paddler-ai.js';
+import { type ScriptKind, StrokeArm } from '../sim/stroke-script.js';
+import { forcedRelease, grip, handUse } from './grip-system.js';
+import { HoldKind, lockResolvers } from './hand-lock.js';
+import { buzz } from './haptics.js';
+import { FLAG_LEFT_TRACKED, FLAG_RIGHT_TRACKED, netLink } from './net-system.js';
+
+const SIDES = ['left', 'right'] as const;
+const SEND_HZ = 45;
+/** A crewmate's paddle is taken as let go after this long without a packet, or three of their packet gaps, whichever is longer, ms. */
+const STALE_MS = 350;
+const STALE_MOST_MS = 2000;
+const BUZZ_MS = 45;
+/** The pitch of a scripted glove, so its cuff lies level. */
+const GLOVE_PITCH = 0.9;
+
+/** What a scripted paddler is doing with their hands besides paddling. */
+export type Chore = '' | 'bail' | 'haul' | 'swim';
+
+/** This player's paddling, for the systems that draw, sound and test it. */
+export const paddling = {
+  /** The keyboard (or a test) is working this player's hands. */
+  scripted: false,
+  /** What the keyboard asks for; tests may set it too. */
+  keys: { kind: 'rest' as ScriptKind, side: 'right' as Side, lean: 0, chore: '' as Chore },
+  /** Test: work the hands by script even in VR. */
+  force: false,
+  /** This player is pulling the swimmer in, or bailing by script (AboardSystem). */
+  hauling: false,
+  /** Both paddles as drawn. */
+  drawn: { bow: createPaddle('bow'), stern: createPaddle('stern') } as Record<Seat, PaddleState>,
+  /** Seconds since the start, for scripted chores. */
+  time: 0,
+  /** The computer paddler's chore, when there is one. */
+  computerChore: '' as Chore,
+  /** Where this player's scripted hands are, for drawing them on the flat page. */
+  pose: null as AvatarPose | null,
+};
+
+/**
+ * Both paddles. This player's is worked out from their two hands (grip
+ * squeezed on it), or from the keyboard on a flat page; the crewmate's
+ * comes from their packets, or from the computer paddler when solo. Each
+ * goes into the shared simulation, which RunSystem then moves on, and is
+ * drawn as one rigid paddle with the gloves locked to it (docs/paddling.md).
+ */
+export class PaddleSystem extends createSystem({}) {
+  private readonly hands: Record<Seat, PaddleHands> = { bow: new PaddleHands(), stern: new PaddleHands() };
+  private readonly keyArms: Record<Seat, StrokeArm> = { bow: new StrokeArm('bow'), stern: new StrokeArm('stern') };
+  private readonly computers: Record<Seat, ComputerPaddler> = { bow: new ComputerPaddler('bow'), stern: new ComputerPaddler('stern') };
+  private meshes!: Record<Seat, Mesh>;
+  /** Which way each blade's wide edge lies. */
+  private readonly wide: Record<Seat, Vector3> = { bow: new Vector3(1, 0, 0), stern: new Vector3(1, 0, 0) };
+  private readonly fists = { left: new Vector3(), right: new Vector3() };
+  private readonly holding = { left: false, right: false };
+  private readonly toggled = { left: false, right: false };
+  private readonly remote = { paddle: createPaddle('stern'), info: newInfo(), at: Number.NEGATIVE_INFINITY, gap: 1000 / SEND_HZ };
+  private readonly incoming = newInfo();
+  private readonly drawHands = new PaddleHands();
+  private readonly drawFists = { left: new Vector3(), right: new Vector3() };
+  private readonly info = newInfo();
+  private readonly buffer = new ArrayBuffer(PADDLE_PACKET_BYTES);
+  private sinceSent = 0;
+  private sinceBuzz = 0;
+  private readonly quat = new Quaternion();
+  private readonly scale = new Vector3();
+  private readonly pos = new Vector3();
+  private readonly target = new Vector3();
+  private readonly up = new Vector3();
+  private readonly face = new Vector3();
+  private readonly basis = new Matrix4();
+  private received = 0;
+  private localPose: AvatarPose | null = null;
+
+  init(): void {
+    this.meshes = { bow: createPaddleMesh(0xe0642d), stern: createPaddleMesh(0x2f8f86) };
+    for (const seat of SEATS) this.world.createTransformEntity(this.meshes[seat]);
+    netLink.handlers.set(PacketType.Paddle, (view) => this.onPacket(view));
+    netLink.puppet = (out) => this.puppet(out);
+    lockResolvers.set(HoldKind.PaddleTop, (hand, point, axis) => {
+      const seat = this.nearest(hand);
+      const p = paddling.drawn[seat];
+      point.set(p.grip.x, p.grip.y, p.grip.z);
+      axis.copy(this.wide[seat]);
+    });
+    lockResolvers.set(HoldKind.PaddleLow, (hand, point, axis) => {
+      const p = paddling.drawn[this.nearest(hand)];
+      axis.set(p.dir.x, p.dir.y, p.dir.z);
+      const along = (hand.x - p.grip.x) * axis.x + (hand.y - p.grip.y) * axis.y + (hand.z - p.grip.z) * axis.z;
+      point.set(p.grip.x, p.grip.y, p.grip.z).addScaledVector(axis, Math.min(LOWER_HAND_MAX, Math.max(LOWER_HAND_MIN, along)));
+    });
+    const onKey = (event: KeyboardEvent) => this.onKey(event);
+    const onBlur = () => this.pressed.clear();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('blur', onBlur);
+    this.cleanupFuncs.push(() => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+      window.removeEventListener('blur', onBlur);
+      netLink.handlers.delete(PacketType.Paddle);
+      netLink.puppet = null;
+      netLink.script = null;
+      lockResolvers.delete(HoldKind.PaddleTop);
+      lockResolvers.delete(HoldKind.PaddleLow);
+    });
+    (window as unknown as { __paddle: unknown }).__paddle = {
+      state: paddling,
+      /** Paddle by script: a kind of stroke and a side, or null to stop. */
+      stroke: (kind: ScriptKind | null, side: Side = 'right', lean = 0) => {
+        paddling.force = kind !== null;
+        paddling.keys.kind = kind ?? 'rest';
+        paddling.keys.side = side;
+        paddling.keys.lean = lean;
+        this.testing = kind !== null;
+      },
+      chore: (chore: Chore) => {
+        paddling.keys.chore = chore;
+        this.testing = chore !== '' || paddling.force;
+      },
+      blade: (seat: Seat) => {
+        const b = game.sim.crew[seat].blade;
+        return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z };
+      },
+      paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
+      computer: () => ({ kind: this.computers[crewSeat()].arm.kind, side: this.computers[crewSeat()].arm.side, chore: paddling.computerChore }),
+      get received() {
+        return self.received;
+      },
+    };
+    const self = this;
+  }
+
+  /** Keys held down, on the flat page. */
+  private readonly pressed = new Set<string>();
+  private testing = false;
+
+  private onKey(event: KeyboardEvent): void {
+    if ((event.target as Element | null)?.closest?.('input, textarea, select') || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.type === 'keydown') this.pressed.add(event.code);
+    else this.pressed.delete(event.code);
+    if (event.code === 'Space' || event.code.startsWith('Arrow')) event.preventDefault();
+  }
+
+  /** The keyboard as strokes: A and D paddle on each side, S with them backwards, Q/E draw, Z/C pry, R and T rudder, Space brakes. */
+  private readKeys(): void {
+    if (this.testing) return;
+    const has = this.pressed;
+    const k = paddling.keys;
+    const back = has.has('KeyS');
+    k.kind = 'rest';
+    if (has.has('KeyA')) stroke(k, back ? 'back' : 'forward', 'left');
+    else if (has.has('KeyD')) stroke(k, back ? 'back' : 'forward', 'right');
+    else if (has.has('KeyQ')) stroke(k, 'draw', 'left');
+    else if (has.has('KeyE')) stroke(k, 'draw', 'right');
+    else if (has.has('KeyZ')) stroke(k, 'pry', 'left');
+    else if (has.has('KeyC')) stroke(k, 'pry', 'right');
+    else if (has.has('KeyR')) stroke(k, 'rudder', 'left');
+    else if (has.has('KeyT')) stroke(k, 'rudder', 'right');
+    else if (has.has('KeyW')) stroke(k, 'forward', k.side);
+    else if (back) stroke(k, 'back', k.side);
+    else if (has.has('Space')) stroke(k, 'hold', k.side);
+    k.lean = (has.has('ArrowRight') ? 0.28 : 0) - (has.has('ArrowLeft') ? 0.28 : 0);
+    k.chore = has.has('KeyB') ? 'bail' : has.has('KeyF') ? 'haul' : '';
+  }
+
+  update(iwsdkDelta: number, time: number): void {
+    const dt = Math.min(frameDelta(iwsdkDelta, time), 0.1);
+    paddling.time += dt;
+    const { sim } = game;
+    const mine = game.mySeat;
+    const theirs = crewSeat();
+    const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    paddling.scripted = settings.bot || paddling.force || !immersive;
+    if (paddling.scripted) this.script(mine, dt);
+    else this.track(mine, dt);
+    if (netLink.connected) this.fromPackets(theirs, dt);
+    else this.compute(theirs, dt);
+    crewWork.hauling = paddling.hauling || crewWork.hauling;
+
+    this.drawPaddle('bow', dt, sim.crew.bow.blade.kind);
+    this.drawPaddle('stern', dt, sim.crew.stern.blade.kind);
+    this.feel(mine, immersive, dt);
+    if (netLink.connected) this.send(mine, dt);
+  }
+
+  // --- This player ---
+
+  /** Real hands on the paddle. */
+  private track(seat: Seat, dt: number): void {
+    const me = game.sim.crew[seat];
+    paddling.pose = null;
+    netLink.script = null;
+    this.player.head.getWorldPosition(this.pos);
+    me.lean = this.pos.x;
+    const swimming = game.sim.overboard === seat;
+    for (const side of SIDES) {
+      const g = grip[side];
+      const use = handUse[side];
+      const free = use === null || use === 'paddle-top' || use === 'paddle-low';
+      if (settings.grip === 'toggle') {
+        if (!free || forcedRelease[side] || swimming) this.toggled[side] = false;
+        else if (g.down) this.toggled[side] = !this.toggled[side];
+        this.holding[side] = this.toggled[side];
+      } else {
+        this.holding[side] = g.pressed && free && !swimming;
+      }
+      if (this.holding[side]) {
+        const space = this.player.gripSpaces[side];
+        space.updateWorldMatrix(true, false);
+        space.matrixWorld.decompose(this.pos, this.quat, this.scale);
+        fistOf(this.pos, this.quat, side, this.fists[side]);
+      }
+    }
+    const { left, right } = this.holding;
+    const hands = this.hands[seat];
+    hands.update(me.paddle, left ? this.fists.left : null, right ? this.fists.right : null, seat, dt);
+    for (const side of SIDES) {
+      if (this.holding[side]) handUse[side] = hands.top === side ? 'paddle-top' : 'paddle-low';
+      else if (handUse[side] === 'paddle-top' || handUse[side] === 'paddle-low') handUse[side] = null;
+    }
+    copyPaddle(me.paddle, paddling.drawn[seat]);
+  }
+
+  /** The keyboard, a test, or (on the practice crewmate's page) the computer paddler in this player's seat. */
+  private script(seat: Seat, dt: number): void {
+    const { sim } = game;
+    const me = sim.crew[seat];
+    const k = paddling.keys;
+    let arm: StrokeArm;
+    let chore: Chore = k.chore;
+    if (settings.bot) {
+      const computer = this.computers[seat];
+      computer.update(sim, dt);
+      arm = computer.arm;
+      me.lean = computer.lean;
+      chore = choreOf(computer);
+      k.chore = chore;
+    } else {
+      this.readKeys();
+      arm = this.keyArms[seat];
+      arm.kind = chore ? 'rest' : k.kind;
+      arm.side = k.side;
+      // Eased, as a body would.
+      me.lean += (k.lean - me.lean) * Math.min(1, dt * 5);
+      arm.update(dt, me.lean);
+      chore = k.chore;
+    }
+    if (sim.overboard === seat) chore = 'swim';
+    this.takeArm(seat, arm, chore !== '', dt);
+    this.scriptArm = arm;
+    this.scriptChore = chore;
+    netLink.script = this.sendScript;
+    this.localPose ??= createPose();
+    this.fillPose(this.localPose, seat, arm, me.lean, chore);
+    paddling.pose = this.localPose;
+  }
+
+  private scriptArm: StrokeArm = this.keyArms.bow;
+  private scriptChore: Chore = '';
+  private readonly sendScript = (out: AvatarPose): void => {
+    const seat = game.mySeat;
+    this.fillPose(out, seat, this.scriptArm, game.sim.crew[seat].lean, this.scriptChore);
+    if (!settings.bot) {
+      // Look where the player's camera does.
+      this.camera.getWorldQuaternion(this.quat);
+      out.head.qx = this.quat.x;
+      out.head.qy = this.quat.y;
+      out.head.qz = this.quat.z;
+      out.head.qw = this.quat.w;
+    }
+  };
+
+  private takeArm(seat: Seat, arm: StrokeArm, busy: boolean, dt: number): void {
+    const paddle = game.sim.crew[seat].paddle;
+    const { top, low } = arm;
+    const left = arm.topHand === 'left' ? top : low;
+    const right = arm.topHand === 'left' ? low : top;
+    this.hands[seat].top = arm.topHand;
+    this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
+    copyPaddle(paddle, paddling.drawn[seat]);
+  }
+
+  // --- The crewmate ---
+
+  /** Solo: the computer paddler. */
+  private compute(seat: Seat, dt: number): void {
+    const { sim } = game;
+    const computer = this.computers[seat];
+    computer.update(sim, dt);
+    sim.crew[seat].lean = computer.lean;
+    const chore = sim.overboard === seat ? 'swim' : choreOf(computer);
+    paddling.computerChore = chore;
+    crewWork.bailing = chore === 'bail';
+    crewWork.hauling = chore === 'haul';
+    this.takeArm(seat, computer.arm, chore !== '', dt);
+  }
+
+  private puppet(out: AvatarPose): void {
+    const seat = crewSeat();
+    this.fillPose(out, seat, this.computers[seat].arm, game.sim.crew[seat].lean, paddling.computerChore);
+  }
+
+  /** A crewmate's paddle: their packets push the canoe; what is drawn follows their drawn hands. */
+  private fromPackets(seat: Seat, dt: number): void {
+    const crew = game.sim.crew[seat];
+    const r = this.remote;
+    const stale = Math.min(STALE_MOST_MS, Math.max(STALE_MS, r.gap * 3));
+    const fresh = performance.now() - r.at < stale && r.info.gen === (game.gen & 255);
+    crewWork.bailing = false;
+    crewWork.hauling = fresh && r.info.hauling;
+    paddling.computerChore = '';
+    if (fresh) {
+      copyPaddle(r.paddle, crew.paddle);
+      crew.lean = r.info.lean;
+    } else {
+      stowPaddle(crew.paddle, seat);
+      crew.lean = 0;
+    }
+    const drawn = paddling.drawn[seat];
+    if (!netLink.haveRemote) {
+      stowPaddle(drawn, seat);
+      return;
+    }
+    const pose = netLink.remote;
+    const l = pose.holds & 15;
+    const rt = pose.holds >> 4;
+    const left = l === HoldKind.PaddleTop || l === HoldKind.PaddleLow;
+    const right = rt === HoldKind.PaddleTop || rt === HoldKind.PaddleLow;
+    if (left) this.fistOfPose(pose.left, 'left');
+    if (right) this.fistOfPose(pose.right, 'right');
+    this.drawHands.top = l === HoldKind.PaddleTop || rt === HoldKind.PaddleLow ? 'left' : 'right';
+    this.drawHands.update(drawn, left ? this.drawFists.left : null, right ? this.drawFists.right : null, seat, dt);
+  }
+
+  private fistOfPose(p: PoseSample, side: Side): void {
+    this.pos.set(p.px, p.py, p.pz);
+    this.quat.set(p.qx, p.qy, p.qz, p.qw);
+    fistOf(this.pos, this.quat, side, this.drawFists[side]);
+  }
+
+  private onPacket(view: DataView): void {
+    const r = this.remote;
+    if (!decodePaddle(view, this.incoming, this.newest)) return;
+    // Late ones out of order are of no use.
+    if (this.incoming.timeMs < r.info.timeMs && r.info.timeMs - this.incoming.timeMs < 5000) return;
+    const now = performance.now();
+    if (now - r.at < 2000) r.gap += (now - r.at - r.gap) * 0.1;
+    r.at = now;
+    Object.assign(r.info, this.incoming);
+    copyPaddle(this.newest, r.paddle);
+    this.received++;
+  }
+  private readonly newest = createPaddle('bow');
+
+  private send(seat: Seat, dt: number): void {
+    this.sinceSent += dt;
+    if (this.sinceSent < 1 / SEND_HZ) return;
+    this.sinceSent = Math.min(this.sinceSent - 1 / SEND_HZ, 1 / SEND_HZ);
+    const me = game.sim.crew[seat];
+    this.info.gen = game.gen;
+    this.info.timeMs = performance.now();
+    this.info.lean = me.lean;
+    this.info.hauling = paddling.hauling;
+    netLink.send(this.buffer, encodePaddle(this.buffer, this.info, me.paddle));
+  }
+
+  // --- Drawing and feeling ---
+
+  private nearest(hand: Vector3): Seat {
+    return Math.abs(hand.z - SEAT_Z.bow) < Math.abs(hand.z - SEAT_Z.stern) ? 'bow' : 'stern';
+  }
+
+  private drawPaddle(seat: Seat, dt: number, kind: string): void {
+    const p = paddling.drawn[seat];
+    const mesh = this.meshes[seat];
+    const wide = this.wide[seat];
+    // The blade's face meets the water square: across the canoe for forward strokes, along it for draws, prys and rudders.
+    if (!p.held) this.target.set(0, 1, 0);
+    else if (kind === 'draw' || kind === 'pry' || kind === 'rudder') this.target.set(0, 0, 1);
+    else this.target.set(1, 0, 0);
+    if (wide.dot(this.target) < 0) this.target.negate();
+    wide.lerp(this.target, Math.min(1, dt * 12));
+    this.up.set(-p.dir.x, -p.dir.y, -p.dir.z);
+    wide.addScaledVector(this.up, -wide.dot(this.up));
+    if (wide.lengthSq() < 1e-4) wide.set(this.up.y, -this.up.x, 0);
+    if (wide.lengthSq() < 1e-4) wide.set(1, 0, 0);
+    wide.normalize();
+    this.face.crossVectors(wide, this.up);
+    this.basis.makeBasis(wide, this.up, this.face);
+    mesh.quaternion.setFromRotationMatrix(this.basis);
+    mesh.position.set(p.grip.x, p.grip.y, p.grip.z);
+  }
+
+  /** The controllers hum with the water's push on the blade, and knock as it goes in. */
+  private feel(seat: Seat, immersive: boolean, dt: number): void {
+    this.sinceBuzz += dt * 1000;
+    const blade = game.sim.crew[seat].blade;
+    if (!immersive || (!blade.caught && this.sinceBuzz < BUZZ_MS)) return;
+    const strength = blade.caught ? 0.5 : blade.strength * 0.4;
+    if (strength < 0.05) return;
+    this.sinceBuzz = 0;
+    for (const side of SIDES) {
+      const use = handUse[side];
+      if (use === 'paddle-low') buzz(this.input.xr.gamepads[side]?.gamepad, side, strength, BUZZ_MS + 10);
+      else if (use === 'paddle-top') buzz(this.input.xr.gamepads[side]?.gamepad, side, strength * 0.5, BUZZ_MS + 10);
+    }
+  }
+
+  // --- A scripted body ---
+
+  /** Head and hands of somebody paddling by script, bailing, hauling or swimming. */
+  private fillPose(out: AvatarPose, seat: Seat, arm: StrokeArm, lean: number, chore: Chore): void {
+    const z = SEAT_Z[seat];
+    const t = paddling.time;
+    const h = out.head;
+    out.flags = FLAG_LEFT_TRACKED | FLAG_RIGHT_TRACKED;
+    if (chore === 'swim') {
+      const side = game.sim.overboardSide;
+      setPose(h, side * SWIM_OUT, SWIM_EYE + 0.02 * Math.sin(t * 2.2), z, 0, side * 0.5);
+      const near = side > 0 ? out.left : out.right;
+      const far = side > 0 ? out.right : out.left;
+      setPose(near, side * 0.5, 0.42, z - 0.12, GLOVE_PITCH, 0);
+      setPose(far, side * 0.72, 0.62 + 0.05 * Math.sin(t * 5), z - 0.32, GLOVE_PITCH, 0);
+      out.holds = 0;
+      closeHands(out, side > 0, side < 0);
+      return;
+    }
+    const swing = chore ? 0 : arm.kind === 'rest' ? 0.02 : 0.09 * Math.cos(arm.phase * Math.PI * 2);
+    setPose(h, lean, SEAT_EYE - lean * lean * 0.5 - Math.abs(swing) * 0.15, z - 0.03 - swing, -0.12 - swing * 0.8, 0);
+    if (chore === 'bail') {
+      // Down for a scoop, up and over the side.
+      const k = (t / 1.25) % 1;
+      const up = k < 0.35 ? k / 0.35 : k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      const side = seat === 'bow' ? 1 : -1;
+      const busy = side > 0 ? out.right : out.left;
+      const rest = side > 0 ? out.left : out.right;
+      setPose(busy, side * (0.08 + 0.52 * up), 0.3 + 0.33 * Math.sin((up * Math.PI) / 1.7), z - 0.42, 0.2, 0);
+      setPose(rest, -side * 0.4, 0.42, z - 0.2, GLOVE_PITCH, 0);
+      h.py -= 0.1 * (1 - up);
+      out.holds = side > 0 ? HoldKind.Bailer << 4 : HoldKind.Bailer;
+      closeHands(out, true, true);
+      return;
+    }
+    if (chore === 'haul') {
+      const side = game.sim.overboardSide;
+      const to = SEAT_Z[seat === 'bow' ? 'stern' : 'bow'];
+      const reach = z + Math.sign(to - z) * 0.62;
+      const pull = 0.05 * Math.sin(t * 6);
+      setPose(out.left, side * 0.5 - 0.09, 0.55 + pull, reach, GLOVE_PITCH, 0);
+      setPose(out.right, side * 0.5 + 0.09, 0.55 + pull, reach, GLOVE_PITCH, 0);
+      h.px += side * 0.12;
+      out.holds = HoldKind.Mate | (HoldKind.Mate << 4);
+      closeHands(out, true, true);
+      return;
+    }
+    const topLeft = arm.topHand === 'left';
+    const l = topLeft ? arm.top : arm.low;
+    const r = topLeft ? arm.low : arm.top;
+    setPose(out.left, l.x, l.y, l.z, GLOVE_PITCH, 0);
+    setPose(out.right, r.x, r.y, r.z, GLOVE_PITCH, 0);
+    out.holds = topLeft ? HoldKind.PaddleTop | (HoldKind.PaddleLow << 4) : HoldKind.PaddleLow | (HoldKind.PaddleTop << 4);
+    closeHands(out, true, true);
+  }
+}
+
+function newInfo(): PaddlePacket {
+  return { gen: -1, timeMs: 0, lean: 0, hauling: false };
+}
+
+function stroke(k: { kind: ScriptKind; side: Side }, kind: ScriptKind, side: Side): void {
+  k.kind = kind;
+  k.side = side;
+}
+
+function choreOf(computer: ComputerPaddler): Chore {
+  return computer.pulling ? 'haul' : computer.bailing ? 'bail' : '';
+}
+
+export function copyPaddle(from: PaddleState, to: PaddleState): void {
+  to.held = from.held;
+  to.power = from.power;
+  copyVec(from.grip, to.grip);
+  copyVec(from.dir, to.dir);
+  copyVec(from.vel, to.vel);
+}
+
+function copyVec(from: Vec3, to: Vec3): void {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+}
+
+/** The middle of the fist of a glove at a grip pose. */
+export function fistOf(pos: Vector3, quat: Quaternion, side: Side, out: Vector3): void {
+  out.set(FIST_CENTRE[0] * (side === 'left' ? -1 : 1), FIST_CENTRE[1], FIST_CENTRE[2]);
+  out.applyQuaternion(quat).add(pos);
+}
+
+function createPose(): AvatarPose {
+  const pose = (): PoseSample => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
+  const curls = () => ({ index: 1, grip: 1, thumb: 1 });
+  return { head: pose(), left: pose(), right: pose(), flags: 0, leftFingers: curls(), rightFingers: curls(), holds: 0 };
+}
+
+/** Pitch about X, then yaw about Y. */
+function setPose(p: PoseSample, x: number, y: number, z: number, pitch: number, yaw: number): void {
+  const sp = Math.sin(pitch / 2);
+  const cp = Math.cos(pitch / 2);
+  const sy = Math.sin(yaw / 2);
+  const cy = Math.cos(yaw / 2);
+  p.px = x;
+  p.py = y;
+  p.pz = z;
+  p.qx = cy * sp;
+  p.qy = sy * cp;
+  p.qz = -sy * sp;
+  p.qw = cy * cp;
+}
+
+function closeHands(out: AvatarPose, left: boolean, right: boolean): void {
+  out.leftFingers.index = out.leftFingers.grip = out.leftFingers.thumb = left ? 1 : 0.3;
+  out.rightFingers.index = out.rightFingers.grip = out.rightFingers.thumb = right ? 1 : 0.3;
+}

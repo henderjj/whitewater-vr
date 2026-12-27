@@ -9,8 +9,6 @@ export interface MenuItem {
   current: (s: Settings) => string;
 }
 
-const onOff = (s: boolean) => (s ? '1' : '0');
-
 /**
  * The start-up settings: ones read once as the game loads, so changing them
  * reloads the page. Settings that apply straight away are in the in-game
@@ -21,20 +19,11 @@ export const MENU_ITEMS: readonly MenuItem[] = [
     key: 'voice',
     label: "Crewmate's voice",
     options: [
-      ['spatial', 'From where they stand'],
+      ['spatial', 'From where they sit'],
       ['plain', 'Not positioned'],
       ['off', 'Off'],
     ],
     current: (s) => s.voice,
-  },
-  {
-    key: 'shadows',
-    label: 'Shadows',
-    options: [
-      ['0', 'Off'],
-      ['1', 'On'],
-    ],
-    current: (s) => onOff(s.shadows),
   },
 ];
 
