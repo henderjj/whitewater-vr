@@ -41,13 +41,20 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 | Top hand holds the T-grip backwards | Which way it faced was worked out from the head, and kept from the moment it took hold | Knuckles always point away from its own shoulder, and the glove follows a hand that comes round ([hands.md](hands.md#locking-hands-to-what-they-hold)) |
 | Arms look very long in some poses | The hands followed the blade out of the arms' reach | [Hands stay within reach](paddling.md#alone-the-computer-paddler) in every stroke |
 
+**The same day, from thinking back to that run:**
+
+| Found | Cause | Fix |
+| --- | --- | --- |
+| The lower hand slides up and down the shaft | The glove was put level with the real hand every frame, and two hands with nothing between them never keep their distance | [Each hand stays where it took hold](paddling.md#what-the-players-do) |
+| The paddle once flipped in the hands | Two causes, both repeated in tests. With both hands on it, a blade raised 10 degrees above level swapped the hands' ends. And a hand taking hold again got the T-grip whenever it was the higher, by however little | Taking hold never turns it end for end; both hands change ends only with the blade well up for a moment |
+
 These fixes are waiting for another look in the headset.
 
 ## Waiting on a headset check
 
 Apart from one first quick try, nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
 
-1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there) and the blade's angle (steps 7 and 8) are new since.
+1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there), the blade's angle (steps 7 and 8) and hands that stay put on the paddle (step 3) are new since.
 2. [Two players](networking.md#headset-check-two-players): your own stroke feels immediate.
 3. [Comfort](comfort.md#headset-check): ten minutes on Willow Run.
 4. [The rivers](rivers.md#headset-check) and the Practice buttons.
