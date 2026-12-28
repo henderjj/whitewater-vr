@@ -167,7 +167,17 @@ export class PaddleSystem extends createSystem({}) {
       },
       blade: (seat: Seat) => {
         const b = game.sim.crew[seat].blade;
-        return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z, shove: b.shove, into: b.into };
+        return {
+          kind: b.kind,
+          under: b.under,
+          strength: b.strength,
+          bite: b.bite,
+          strokes: b.strokes,
+          x: b.x,
+          z: b.z,
+          shove: b.shove,
+          into: b.into,
+        };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
       /** Which side of the hull this player's blade is on, and whether it is against it. */
@@ -281,6 +291,7 @@ export class PaddleSystem extends createSystem({}) {
     const hands = this.hands[seat];
     const { fists, turns } = this;
     hands.update(me.paddle, left ? fists.left : null, right ? fists.right : null, seat, dt, turns.left, turns.right);
+    me.paddle.angled = me.paddle.held && settings.blade === 'real';
     this.turned[seat] = hands;
     paddling.tapped[seat] = hands.guard.met;
     for (const side of SIDES) {
@@ -350,6 +361,7 @@ export class PaddleSystem extends createSystem({}) {
     this.turned[seat] = null;
     this.hands[seat].top = arm.topHand;
     this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
+    paddle.angled = false;
     const drawn = paddling.drawn[seat];
     copyPaddle(paddle, drawn);
     const { guard } = this.hands[seat];
@@ -718,9 +730,11 @@ function choreOf(computer: ComputerPaddler): Chore {
 export function copyPaddle(from: PaddleState, to: PaddleState): void {
   to.held = from.held;
   to.power = from.power;
+  to.angled = from.angled;
   copyVec(from.grip, to.grip);
   copyVec(from.dir, to.dir);
   copyVec(from.vel, to.vel);
+  copyVec(from.wide, to.wide);
 }
 
 function copyVec(from: Vec3, to: Vec3): void {

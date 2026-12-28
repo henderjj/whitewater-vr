@@ -6,7 +6,7 @@ Why the game is the way it is. The design was agreed in a separate document befo
 
 | Decision | Why |
 | --- | --- |
-| Forgiving paddling: read what the stroke is for, cap its push | Full simulation is hard to teach, uncomfortable and tiring |
+| Forgiving paddling: read what the stroke is for, cap its push | Full simulation is hard to teach, uncomfortable and tiring. The blade's angle has counted since 28 December 2026, see below |
 | Seated or kneeling, never standing; eyes always 1.0 m above the floor | One paddle length then suits everyone |
 | Capsize costs 15 seconds and goes back to the last eddy | It hurts without ending the run |
 | Rivers are built by hand from reusable pieces | Each piece brings its own current and foam |
@@ -26,7 +26,9 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Comfort mode if either player wants it, a seat swap only if both do | See [networking.md](networking.md#who-decides) |
 | Solo, the river stops while the menu is open; with a crewmate it doesn't | Nobody else is waiting on you when alone |
 | Forward strokes turn less and corrective strokes more than for real | A new pair otherwise zigzags |
-| The top hand turns the blade, but which way it faces doesn't change the push | A paddle that ignores the wrist looks wrong at once; making the angle count would punish people for how they hold a controller |
+| The top hand turns the blade | A paddle that ignores the wrist looks wrong at once |
+| Which way the blade faces counts, by default, and a menu setting turns that off (28 December 2026) | At first it didn't count, so as not to punish people for how they hold a controller. The owner asked for the realism, on by default. Anything within 33 degrees of square still gets the full push, and a tip explains a blade that slips |
+| The blade's angle changes how hard it pushes, not which way | A slightly turned hand would otherwise steer the canoe, and in a headset that is hard to notice |
 | The waves' rhythm is sent by the host | Both canoes then rock together |
 | Tracked hands can hold the paddle, though controllers are what it is made for | It costs nothing, and lets a player without controllers look around |
 | Perf HUD off by default | It is for testing |

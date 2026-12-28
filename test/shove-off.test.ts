@@ -74,6 +74,24 @@ describe('shoving off a bank', () => {
     expect(slow / push(0.8).off).toBeLessThan(1.3);
   });
 
+  it('works whichever way the blade faces', () => {
+    const sim = besideBank(0.8);
+    const { paddle, blade } = sim.crew.bow;
+    paddle.angled = true;
+    // Edge-on to a push straight out.
+    Object.assign(paddle.wide, { x: 1, y: 0, z: 0 });
+    let most = 0;
+    for (let t = 0; t < 0.7; t += DT) {
+      setTip(paddle, 0.75 + 0.6 * t, WATERLINE - 0.1, SEAT_Z.bow - 0.3, 0.6);
+      sim.advance(DT, true);
+      if (blade.shove > most) {
+        most = blade.shove;
+        expect(blade.bite === 1 || blade.strength < 0.3).toBe(true);
+      }
+    }
+    expect(most).toBeGreaterThan(120);
+  });
+
   it('does nothing for a blade only lowered on to it, or pulled away', () => {
     for (const vx of [0, -0.6]) {
       const sim = besideBank(0.8);

@@ -9,7 +9,9 @@ import type { BoatMotion } from '../sim/reconcile.js';
 import type { PaddleState } from '../sim/paddle.js';
 import { PacketType } from './pose-codec.js';
 
-export const PADDLE_PACKET_BYTES = 28;
+export const PADDLE_PACKET_BYTES = 34;
+/** Before it said how the blade is turned: a page on that build still sends these. */
+const PADDLE_PACKET_BYTES_V1 = 28;
 export const BOAT_PACKET_BYTES = 40;
 
 export interface PaddlePacket {
@@ -64,7 +66,7 @@ export function encodePaddle(buffer: ArrayBuffer, info: PaddlePacket, p: PaddleS
   v.setUint8(0, PacketType.Paddle);
   v.setUint8(1, info.gen & 255);
   v.setUint32(2, Math.floor(info.timeMs) >>> 0);
-  v.setUint8(6, (p.held ? 1 : 0) | (info.hauling ? 2 : 0));
+  v.setUint8(6, (p.held ? 1 : 0) | (info.hauling ? 2 : 0) | (p.angled ? 4 : 0));
   v.setUint8(7, u8(p.power * 255));
   v.setInt16(8, i16(p.grip.x * 1000));
   v.setInt16(10, i16(p.grip.y * 1000));
@@ -76,11 +78,14 @@ export function encodePaddle(buffer: ArrayBuffer, info: PaddlePacket, p: PaddleS
   v.setInt16(22, i16(p.vel.y * 1000));
   v.setInt16(24, i16(p.vel.z * 1000));
   v.setInt16(26, i16(info.lean * 10000));
+  v.setInt16(28, i16(p.wide.x * 30000));
+  v.setInt16(30, i16(p.wide.y * 30000));
+  v.setInt16(32, i16(p.wide.z * 30000));
   return PADDLE_PACKET_BYTES;
 }
 
 export function decodePaddle(v: DataView, info: PaddlePacket, p: PaddleState): boolean {
-  if (v.byteLength < PADDLE_PACKET_BYTES || v.getUint8(0) !== PacketType.Paddle) return false;
+  if (v.byteLength < PADDLE_PACKET_BYTES_V1 || v.getUint8(0) !== PacketType.Paddle) return false;
   info.gen = v.getUint8(1);
   info.timeMs = v.getUint32(2);
   const flags = v.getUint8(6);
@@ -97,6 +102,12 @@ export function decodePaddle(v: DataView, info: PaddlePacket, p: PaddleState): b
   p.vel.y = v.getInt16(22) / 1000;
   p.vel.z = v.getInt16(24) / 1000;
   info.lean = v.getInt16(26) / 10000;
+  p.angled = v.byteLength >= PADDLE_PACKET_BYTES && (flags & 4) !== 0;
+  if (p.angled) {
+    p.wide.x = v.getInt16(28) / 30000;
+    p.wide.y = v.getInt16(30) / 30000;
+    p.wide.z = v.getInt16(32) / 30000;
+  }
   return true;
 }
 

@@ -12,7 +12,9 @@
  *
  * The water is forgiving on purpose: the game reads what a stroke is meant
  * to do (docs/paddling.md) and turns that into a force with a ceiling, so a
- * gentle, steady stroke does as much as a hard one.
+ * gentle, steady stroke does as much as a hard one. A real hand's blade must
+ * also face the way it is pulled (`squareness`), unless the player turns
+ * that off.
  */
 
 import { SEAT_Z, type Seat, WATERLINE } from './canoe.js';
@@ -55,6 +57,10 @@ export interface PaddleState {
   dir: Vec3;
   /** The blade's middle moving relative to the canoe, m/s. */
   vel: Vec3;
+  /** Unit vector across the blade, along the T-grip. */
+  wide: Vec3;
+  /** Which way the blade faces counts: edge-on, it slips through the water. Scripted blades always face the right way, so theirs doesn't. */
+  angled: boolean;
 }
 
 export function createPaddle(seat: Seat): PaddleState {
@@ -64,6 +70,8 @@ export function createPaddle(seat: Seat): PaddleState {
     grip: { x: 0, y: 0, z: 0 },
     dir: { x: 0, y: -1, z: 0 },
     vel: { x: 0, y: 0, z: 0 },
+    wide: { x: 1, y: 0, z: 0 },
+    angled: false,
   };
   stowPaddle(paddle, seat);
   return paddle;
@@ -73,6 +81,7 @@ export function createPaddle(seat: Seat): PaddleState {
 export function stowPaddle(p: PaddleState, seat: Seat): void {
   p.held = false;
   p.power = 0;
+  p.angled = false;
   p.grip.x = 0.36;
   p.grip.y = 0.41;
   p.grip.z = SEAT_Z[seat] - 0.55 + PADDLE_LENGTH / 2;
@@ -222,6 +231,9 @@ export class PaddleHands {
     this.lastY = y;
     this.lastZ = z;
     this.wasHeld = true;
+    out.wide.x = this.wide.x;
+    out.wide.y = this.wide.y;
+    out.wide.z = this.wide.z;
   }
 
   /** One hand takes the stowed paddle the way that hand is held: round the shaft if the fist is upright, else by the T-grip. */
@@ -304,6 +316,35 @@ const SPEED_FELT = 0.3;
 /** The shaft's outward angle that steers nowhere when trailing it as a rudder, rad. */
 const RUDDER_NEUTRAL = 0.2;
 
+/** Turned up to this far from square, a blade still gets its full push: the cosine of 35 degrees. */
+const SQUARE_ENOUGH = 0.82;
+/** What is left of the push with the blade edge-on. */
+const EDGE_ON = 0.05;
+
+/**
+ * How well the blade catches water moving along (x, z), any length: 1 facing
+ * it squarely or nearly, falling to `EDGE_ON` as it turns edge-on. Only its
+ * turn about the shaft counts, not how the shaft slants, which changes all
+ * through a good stroke.
+ */
+export function squareness(p: PaddleState, x: number, z: number): number {
+  if (!p.angled) return 1;
+  const { dir, wide } = p;
+  // The way the water comes at the shaft, less the part that runs along it.
+  const along = x * dir.x + z * dir.z;
+  const all = x * x + z * z;
+  const past = all - along * along;
+  // Hardly moving, or sliding along its own length: the turn says nothing.
+  if (past < 1e-6 || past < all * 0.01) return 1;
+  const nx = wide.y * dir.z - wide.z * dir.y;
+  const ny = wide.z * dir.x - wide.x * dir.z;
+  const nz = wide.x * dir.y - wide.y * dir.x;
+  const size = nx * nx + ny * ny + nz * nz;
+  if (size < 1e-6) return 1;
+  const facing = Math.abs(nx * x + nz * z) / Math.sqrt(past * size);
+  return Math.min(1, EDGE_ON + ((1 - EDGE_ON) * facing) / SQUARE_ENOUGH);
+}
+
 /** One blade in the water, followed through each stroke. */
 export class Blade {
   kind: StrokeKind = 'none';
@@ -316,6 +357,8 @@ export class Blade {
   under = 0;
   /** The push against its ceiling, 0 to 1 (the controllers buzz with it). */
   strength = 0;
+  /** How squarely the blade meets the water, 0 to 1: its share of the push. */
+  bite = 1;
   /** The blade went in or came out since these were last cleared (CanoeSim does, each frame). */
   caught = false;
   left = false;
@@ -344,6 +387,7 @@ export class Blade {
     this.fx = 0;
     this.fz = 0;
     this.strength = 0;
+    this.bite = 1;
     this.idle += dt;
     const reach = PADDLE_LENGTH - BLADE_LENGTH / 2;
     this.x = p.grip.x + p.dir.x * reach;
@@ -374,7 +418,9 @@ export class Blade {
       this.kind = 'rudder';
       const out = Math.atan2(p.dir.x * side, p.dir.z) - RUDDER_NEUTRAL;
       const push = 170 * forwardSpeed * Math.abs(forwardSpeed) * Math.max(-0.7, Math.min(0.7, out));
-      this.fx = -side * clamp(push, MAX_FORCE) * under * p.power;
+      // It steers by pushing sideways, so a blade lying flat does nothing.
+      this.bite = squareness(p, 1, 0);
+      this.fx = -side * clamp(push, MAX_FORCE) * under * p.power * this.bite;
       this.fz = 9 * forwardSpeed * Math.abs(forwardSpeed) * under;
     } else if (speed > 0.25) {
       const along = Math.abs(vz) > Math.abs(vx);
@@ -384,7 +430,8 @@ export class Blade {
       const rz = vz + slipZ * SPEED_FELT;
       const r = Math.sqrt(rx * rx + rz * rz) || 1;
       const drive = Math.min(1, r / FULL_SPEED);
-      let push = MAX_FORCE * drive * Math.sqrt(drive) * under * p.power;
+      this.bite = squareness(p, rx, rz);
+      let push = MAX_FORCE * drive * Math.sqrt(drive) * under * p.power * this.bite;
       // Dragging the blade forward through the water on the way to the next stroke is not a back stroke.
       if (this.kind === 'back' && under < 0.6) push *= 0.2;
       // A pull past the ceiling fades out.
@@ -396,7 +443,8 @@ export class Blade {
       // Held still in the water: a brake, on that side.
       this.kind = 'hold';
       const r = Math.sqrt(slipX * slipX + slipZ * slipZ);
-      const push = Math.min(MAX_FORCE * 0.8, 45 * r * r) * under * p.power;
+      this.bite = squareness(p, slipX, slipZ);
+      const push = Math.min(MAX_FORCE * 0.8, 45 * r * r) * under * p.power * this.bite;
       if (r > 1e-3) {
         this.fx = (-slipX / r) * push;
         this.fz = (-slipZ / r) * push;

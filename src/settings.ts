@@ -57,6 +57,8 @@ export interface Settings {
   vignette: 'standard' | 'spray' | 'off';
   /** The grip button holds the paddle while it is squeezed, or takes it and lets go with a press each. */
   grip: 'hold' | 'toggle';
+  /** Whether a blade turned edge-on slips through the water ('real'), or pulls the same whichever way it faces ('easy'). Each player's own. */
+  blade: 'real' | 'easy';
   /** How the computer paddler knows where to go: where this player looks (a thumbstick still overrules it), or a thumbstick only. */
   mate: SteerBy;
   /** The river's and paddles' loudness, 0 to 1. */
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   comfort: false,
   vignette: 'standard',
   grip: 'hold',
+  blade: 'real',
   mate: 'look',
   sound: 1,
   tips: true,
@@ -142,6 +145,7 @@ export function parseSettings(search: string): Settings {
     comfort: bool(params, 'comfort', d.comfort),
     vignette: oneOf(params.get('vignette'), ['standard', 'spray', 'off'], d.vignette),
     grip: oneOf(params.get('grip'), ['hold', 'toggle'], d.grip),
+    blade: oneOf(params.get('blade'), ['real', 'easy'], d.blade),
     mate: oneOf(params.get('mate'), ['look', 'stick'], d.mate),
     sound: num(params, 'sound', d.sound, 0, 1),
     tips: bool(params, 'tips', d.tips),

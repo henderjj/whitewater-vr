@@ -242,6 +242,13 @@
             <Button id="row-grip-1" class="choice" size="sm" variant="secondary">Choice</Button>
           </div>
         </div>
+        <div id="row-blade" class="setting">
+          <div id="row-blade-label" class="label">Setting</div>
+          <div id="row-blade-choices" class="choices">
+            <Button id="row-blade-0" class="choice" size="sm" variant="secondary">Choice</Button>
+            <Button id="row-blade-1" class="choice" size="sm" variant="secondary">Choice</Button>
+          </div>
+        </div>
         <div id="row-mate" class="setting">
           <div id="row-mate-label" class="label">Setting</div>
           <div id="row-mate-choices" class="choices">

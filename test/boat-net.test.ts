@@ -22,17 +22,24 @@ describe('the canoe packets', () => {
     Object.assign(p.grip, { x: -0.31, y: 1.022, z: -1.8 });
     Object.assign(p.dir, { x: 0.6, y: -0.8, z: 0 });
     Object.assign(p.vel, { x: 0.1, y: -2.2, z: 4.9 });
+    Object.assign(p.wide, { x: 0, y: 0, z: -1 });
     p.held = true;
     p.power = 1;
+    p.angled = true;
     expect(encodePaddle(buffer, { gen: 257, timeMs: 1234.9, lean: -0.21, hauling: true }, p)).toBe(PADDLE_PACKET_BYTES);
     const out = createPaddle('bow');
     const info: PaddlePacket = { gen: 0, timeMs: 0, lean: 0, hauling: false };
     expect(decodePaddle(new DataView(buffer), info, out)).toBe(true);
     expect(info).toEqual({ gen: 1, timeMs: 1234, lean: -0.21, hauling: true });
-    for (const k of ['grip', 'dir', 'vel'] as const) {
+    for (const k of ['grip', 'dir', 'vel', 'wide'] as const) {
       for (const a of ['x', 'y', 'z'] as const) expect(out[k][a]).toBeCloseTo(p[k][a], 3);
     }
     expect(out.held).toBe(true);
+    expect(out.angled).toBe(true);
+    // A page on the build before sends no blade angle, so it can't count.
+    expect(decodePaddle(new DataView(buffer, 0, 28), info, out)).toBe(true);
+    expect(out.angled).toBe(false);
+    expect(out.grip.x).toBeCloseTo(p.grip.x, 3);
   });
 
   it('carry the canoe, and refuse other packets', () => {

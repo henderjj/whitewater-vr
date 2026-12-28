@@ -395,7 +395,11 @@ export class CanoeSim {
     }
     const strength = shove / SHOVE_MOST;
     if (strength > blade.strength) blade.strength = strength;
-    if (strength > 0.2) blade.idle = blade.sinceShove = 0;
+    if (strength > 0.2) {
+      blade.idle = blade.sinceShove = 0;
+      // Against something solid it holds whichever way it faces.
+      blade.bite = 1;
+    }
   }
 
   /** Is the point `a` down the shaft inside anything solid, and deeper than what was found before? */
