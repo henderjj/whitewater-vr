@@ -563,7 +563,7 @@ export class NetSystem extends createSystem({}) {
 
   private createRemoteAvatar(): void {
     // Until the crewmate says which coat colour they picked.
-    this.figure = new PaddlerFigure(this.remoteColor);
+    this.figure = new PaddlerFigure(this.remoteColor, 'Crewmate');
     for (const mesh of this.figure.meshes) {
       mesh.visible = false;
       this.world.createTransformEntity(mesh);

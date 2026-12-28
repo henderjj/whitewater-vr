@@ -63,7 +63,15 @@ export class RunSystem extends createSystem({}) {
   private lastOverboard: Seat | null = null;
   private lastPinned = -1;
   /** Packets used, and the last one's age and correction, for tests and the HUD. */
-  private stats = { received: 0, snaps: 0, error: 0, worstError: 0 };
+  private stats = {
+    received: 0,
+    snaps: 0,
+    error: 0,
+    worstError: 0,
+    /** When the canoe last moved (ms, this page's clock), and the game time it has moved for in all (s). */
+    movedAt: 0,
+    movedFor: 0,
+  };
 
   init(): void {
     active = this;
@@ -133,6 +141,8 @@ export class RunSystem extends createSystem({}) {
     if (!frozen) {
       if (netLink.isHost) this.lead(dt);
       else this.follow(dt);
+      this.stats.movedAt = performance.now();
+      this.stats.movedFor += dt;
       if (run.phase === 'running') this.ghost.record(run.clock, sim);
     }
     if (netLink.connected && netLink.isHost) {

@@ -123,7 +123,7 @@ export class OwnHandsSystem extends createSystem({}) {
     }
     if (this.self === null) {
       // oxlint-disable-next-line house/no-update-allocation -- once, the first time the view from behind is used
-      this.self = new PaddlerFigure(this.shownColor);
+      this.self = new PaddlerFigure(this.shownColor, 'Own');
       for (const mesh of this.self.meshes) this.world.createTransformEntity(mesh);
     }
     const f = this.self;

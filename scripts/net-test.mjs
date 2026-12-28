@@ -107,6 +107,19 @@ async function openPlayer(browser, query, initScript) {
   return { context, page, errors };
 }
 
+/** How late timers fire on `page` while it draws: the median, ms. */
+const timerLateness = (page) =>
+  page.evaluate(async () => {
+    const late = [];
+    for (let i = 0; i < 25; i++) {
+      const start = performance.now();
+      const wait = 60 + Math.random() * 20;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      late.push(performance.now() - start - wait);
+    }
+    return late.sort((a, b) => a - b)[12];
+  });
+
 /**
  * Sender walks its head around a 0.5 m circle at 1 rad/s; the receiver
  * records what it draws each frame. A visible backward step reads as judder.
@@ -309,8 +322,12 @@ async function compareCanoes(host, guest, seconds) {
           const out = [];
           const end = performance.now() + ms;
           const tick = () => {
+            // Stamped with when the canoe moved, not when this callback runs: whether that is before or
+            // after the game's turn differs from page to page, and at 4 frames a second it is half a metre.
             const { sim } = window.__run.game;
-            out.push([performance.timeOrigin + performance.now(), sim.x, sim.z, sim.heading, sim.speed]);
+            const { movedAt, movedFor } = window.__run.stats;
+            const at = performance.timeOrigin + movedAt;
+            if (out.at(-1)?.[0] !== at) out.push([at, sim.x, sim.z, sim.heading, sim.speed, movedFor]);
             if (performance.now() < end) requestAnimationFrame(tick);
             else resolve(out);
           };
@@ -333,10 +350,20 @@ async function compareCanoes(host, guest, seconds) {
   let jump = 0;
   for (let i = 1; i < g.length; i++) {
     const moved = Math.hypot(g[i][1] - g[i - 1][1], g[i][2] - g[i - 1][2]);
-    jump = Math.max(jump, moved - Math.max(g[i][4], g[i - 1][4]) * ((g[i][0] - g[i - 1][0]) / 1000));
+    jump = Math.max(jump, moved - Math.max(g[i][4], g[i - 1][4]) * (g[i][5] - g[i - 1][5]));
   }
   gaps.sort((a, b) => a - b);
-  return { frames: gaps.length, median: gaps[gaps.length >> 1] ?? Infinity, worst: gaps.at(-1) ?? Infinity, turn, jump };
+  // How far the canoe goes between two frames, on the slower page: the host moves it a whole frame at a time, so
+  // the guest can't agree with it more closely than a part of that. 4 cm at 50 frames a second, 50 cm at 4.
+  const strides = (rows) =>
+    rows
+      .slice(1)
+      .map((r, i) => ((r[0] - rows[i][0]) / 1000) * r[4])
+      .sort((x, y) => x - y);
+  const [hs, gs] = [strides(h), strides(g)];
+  const stride = Math.max(hs[hs.length >> 1] ?? 0, gs[gs.length >> 1] ?? 0);
+  const longest = Math.max(hs.at(-1) ?? 0, gs.at(-1) ?? 0);
+  return { stride, longest, frames: gaps.length, median: gaps[gaps.length >> 1] ?? Infinity, worst: gaps.at(-1) ?? Infinity, turn, jump };
 }
 
 /**
@@ -386,8 +413,12 @@ async function riverChecks(host, guest, label, allowed) {
   const now = await both(pages);
   check(
     `Both players see the canoe in the same place, without jumps (${label})`,
-    sync.frames > 15 && sync.median < allowed.median && sync.worst < allowed.worst && sync.turn < allowed.turn && sync.jump < allowed.jump,
-    `apart by ${(sync.median * 100).toFixed(1)} cm (worst ${(sync.worst * 100).toFixed(1)}), ${sync.turn.toFixed(1)}°, biggest jump ${(sync.jump * 100).toFixed(1)} cm, over ${sync.frames} frames at ${now[0].speed.toFixed(1)} m/s`,
+    sync.frames > 15 &&
+      sync.median < allowed.median + sync.stride / 4 &&
+      sync.worst < allowed.worst + sync.longest &&
+      sync.turn < allowed.turn &&
+      sync.jump < allowed.jump + sync.stride / 4,
+    `apart by ${(sync.median * 100).toFixed(1)} cm (worst ${(sync.worst * 100).toFixed(1)}), ${sync.turn.toFixed(1)}°, biggest jump ${(sync.jump * 100).toFixed(1)} cm, over ${sync.frames} frames of ${(sync.stride * 100).toFixed(0)} cm (longest ${(sync.longest * 100).toFixed(0)}) at ${now[0].speed.toFixed(1)} m/s`,
   );
   // Each sees the other's paddle in their hands.
   const paddles = await Promise.all(pages.map((p, i) => p.page.evaluate((seat) => window.__paddle.paddle(seat), now[1 - i].seat)));
@@ -976,7 +1007,7 @@ async function main() {
     );
     const fingers = await b.page.evaluate(() => {
       const pose = window.__net.remotePose();
-      const hand = window.__debug.world.scene.getObjectByName('Crew 2 Right Hand');
+      const hand = window.__debug.world.scene.getObjectByName('Crewmate Right Hand');
       // Bone 1 is the index finger's first bone; bone 4 the middle finger's.
       return {
         left: pose?.leftFingers,
@@ -997,7 +1028,7 @@ async function main() {
       `left ${JSON.stringify(fingers.left)}, right ${JSON.stringify(fingers.right)}, drawn index bend ${fingers.index?.toFixed(2)}, middle ${fingers.middle?.toFixed(2)} rad`,
     );
     const visible = await b.page.evaluate(() =>
-      ['Crew 2 Head', 'Crew 2 Torso', 'Crew 2 Left Hand', 'Crew 2 Right Hand'].every(
+      ['Crewmate Head', 'Crewmate Torso', 'Crewmate Left Hand', 'Crewmate Right Hand'].every(
         (name) => window.__debug.world.scene.getObjectByName(name)?.visible,
       ),
     );
@@ -1083,8 +1114,7 @@ async function main() {
     const s = report.local;
     check(
       'Round trip measured',
-      // A page busy drawing answers a ping only once the frame is done, so each end can add a frame.
-      Number.isFinite(s.srtt) && s.srtt < Math.max(50, 2 * s.packetIntervalMs),
+      Number.isFinite(s.srtt) && s.srtt < 50,
       `RTT ${s.srtt?.toFixed(1)} ms, route ${s.route}, connected in ${s.connectMs.toFixed(0)} ms`,
     );
     check('Pose packets arrive at about 45 Hz with no loss', s.lost === 0 && s.received > 100, `${s.received} received, ${s.lost} lost`);
@@ -1117,11 +1147,12 @@ async function main() {
     const lagMotion = await measureMotion(d, e, 3);
     report.lagged = { ...(await netStats(e.page)), motion: lagMotion };
     const l = report.lagged;
+    const late = (await Promise.all([d, e].map((p) => timerLateness(p.page)))).reduce((x, y) => x + y);
     check(
       'RTT reflects simulated lag',
-      // 120 to 160 ms simulated, and up to a frame at each end (see above).
-      l.srtt > 115 && l.srtt < 180 + 2 * l.packetIntervalMs,
-      `RTT ${l.srtt.toFixed(1)} ms, arrival jitter ${l.arrivalJitterMs.toFixed(1)} ms, packet interval ${l.packetIntervalMs.toFixed(1)} ms, render delay ${l.renderDelayMs.toFixed(0)} ms`,
+      // 120 to 160 ms simulated. The timers that simulate it fire late on a page busy drawing, once at each end.
+      l.srtt > 115 && l.srtt < 200 + late,
+      `RTT ${l.srtt.toFixed(1)} ms (timers ${late.toFixed(0)} ms late in all), arrival jitter ${l.arrivalJitterMs.toFixed(1)} ms, packet interval ${l.packetIntervalMs.toFixed(1)} ms, render delay ${l.renderDelayMs.toFixed(0)} ms`,
     );
     check(
       'Crewmate moves smoothly (simulated lag and jitter)',

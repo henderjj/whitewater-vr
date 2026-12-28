@@ -180,13 +180,18 @@ export class PaddlerFigure {
   private readonly pole = new Vector3();
   private readonly tmp = new Vector3();
 
-  constructor(index: number) {
+  /** `name` goes on the parts, which can change colour later: a colour's own name would go stale. */
+  constructor(index: number, name: string) {
     this.head = createAvatarHead(index);
     this.torso = createAvatarTorso(index);
     this.legs = createAvatarLegs();
     this.hands = { left: createAvatarHand(index, 'left'), right: createAvatarHand(index, 'right') };
     this.upper = { left: sleeve(0.062, 0.046, 'Upper Arm L'), right: sleeve(0.062, 0.046, 'Upper Arm R') };
     this.fore = { left: sleeve(0.047, 0.036, 'Forearm L'), right: sleeve(0.047, 0.036, 'Forearm R') };
+    this.head.name = `${name} Head`;
+    this.torso.name = `${name} Torso`;
+    this.hands.left.mesh.name = `${name} Left Hand`;
+    this.hands.right.mesh.name = `${name} Right Hand`;
   }
 
   get meshes(): Mesh[] {
