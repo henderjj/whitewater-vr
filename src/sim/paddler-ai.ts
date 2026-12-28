@@ -3,7 +3,10 @@
  * takes the seat the player doesn't, paddles on the other side at the
  * player's pace, stops when they stop, and does its half of the jobs that
  * need two: leaning, getting off a rock, bailing and hauling a swimmer in.
- * It never steers for the player. Engine-free.
+ * Both going forward, it shapes its strokes to keep her straight however
+ * hard the player pulls, and to bring her round to where they look or push
+ * a thumbstick (src/sim/mate-aim.ts). It never chooses the way itself.
+ * Engine-free.
  *
  * The pilot below it is different: it takes the whole canoe down a river by
  * itself, both paddles, to test that every river can be run and to show the
@@ -12,6 +15,7 @@
 
 import type { CanoeSim } from './canoe-sim.js';
 import { otherSeat, type Seat } from './canoe.js';
+import { createGuidance, type Guidance, MateAim, wrapAngle } from './mate-aim.js';
 import type { Side, StrokeKind } from './paddle.js';
 import { createWater, type River, wakeLength } from './river.js';
 import { EASY_PERIOD, type ScriptKind, StrokeArm } from './stroke-script.js';
@@ -27,13 +31,47 @@ export const BAIL_RATE = 6.5;
 
 /** How long the player's blade must be kept still before the computer brakes too, s. */
 const HOLD_SECONDS = 0.45;
+/** How long the player must steer before the computer joins in, s: hands wander sideways as a blade goes in and comes out. */
+const STEER_SECONDS = 0.22;
+/** How much of a stroke's work must be of one kind to call it that. */
+const MOSTLY = 0.6;
+
+/** Slant given to a stroke for each radian off the aim, and for each rad/s she is turning. */
+const PER_ANGLE = 3.2;
+const PER_SPIN = 4;
+/** How quickly it learns the slant that evens out the player's strokes, per rad-second off, and the most it learns. */
+const LEARN = 1.6;
+const LEARN_MOST = 1.2;
+const LEARN_WITHIN = 0.45;
+/**
+ * How far past the aim to point for each radian she travels off it, and the most, rad; not when she is slow, or going
+ * another way altogether.
+ */
+const PER_DRIFT = 0.6;
+const PAST_MOST = 0.35;
+const DRIFT_SPEED = 0.6;
+const DRIFT_WIDEST = 1.2;
+/** Further off the aim than this it gives up the forward stroke for a draw or a pry, and goes back to it below the second, rad. */
+const TURN_FROM = 0.42;
+const TURN_TO = 0.2;
+
+/** The most it slants a stroke: as far out as a draw reaches. */
+const SKEW_MOST = 1.15;
+
+type Judged = 'forward' | 'back' | 'draw' | 'pry';
+const JUDGED: readonly Judged[] = ['forward', 'back', 'draw', 'pry'];
 
 const other = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
 export class ComputerPaddler {
   readonly arm: StrokeArm;
+  /** Where the player wants to go: whoever owns this paddler fills it in each frame. */
+  readonly guide: Guidance = createGuidance();
+  readonly aim = new MateAim();
   /** The head's offset right of the centre line, m. */
   lean = 0;
+  /** Where its head is turned from the bow, right positive, rad: towards the aim. */
+  look = 0;
   bailing = false;
   /** Hauling the player back in. */
   pulling = false;
@@ -44,6 +82,13 @@ export class ComputerPaddler {
   private seenFor = 0;
   private lastStrokes = 0;
   private overboardFor = 0;
+  /** What the player's present stroke has done so far, strength by seconds. */
+  private readonly work: Record<Judged, number> = { forward: 0, back: 0, draw: 0, pry: 0 };
+  /** The slant learnt to even out the player's strokes, in turning to the right. */
+  private evening = 0;
+  private backing = false;
+  /** The stroke it is turning her hard with, if it is. */
+  private turning: 'draw' | 'pry' | null = null;
 
   constructor(readonly seat: Seat) {
     this.arm = new StrokeArm(seat);
@@ -56,20 +101,20 @@ export class ComputerPaddler {
     this.sincePartner += dt;
     // Keep time with the player: note each stroke as it lands, and copy what it does once that is clear.
     // A new run starts the count again: that is not a stroke.
-    if (blade.strokes < this.lastStrokes) this.lastStrokes = blade.strokes;
+    if (blade.strokes < this.lastStrokes) {
+      this.lastStrokes = blade.strokes;
+      this.evening = 0;
+    }
     if (blade.strokes !== this.lastStrokes) {
       if (this.sincePartner < MAX_PERIOD * 1.3) {
         this.partnerPeriod += (Math.max(MIN_PERIOD, Math.min(MAX_PERIOD, this.sincePartner)) - this.partnerPeriod) * 0.5;
       }
       this.lastStrokes = blade.strokes;
       this.sincePartner = 0;
+      for (const kind of JUDGED) this.work[kind] = 0;
       if (arm.phase > 0.45) arm.catchNow();
     }
-    // Every stroke stops for a moment as it goes in and comes out: only a blade kept still is braking.
-    this.seenFor = blade.kind === this.seen ? this.seenFor + dt : 0;
-    this.seen = blade.kind;
-    const clear = blade.kind === 'hold' ? HOLD_SECONDS : 0.06;
-    if (blade.under > 0.2 && blade.strength > 0.2 && this.seenFor > clear) this.partnerKind = blade.kind;
+    this.judge(sim, dt);
     const partnerSide: Side = blade.x < 0 ? 'left' : 'right';
     const active = this.sincePartner < this.partnerPeriod * 1.35 || blade.under > 0;
 
@@ -79,6 +124,12 @@ export class ComputerPaddler {
     this.pulling = this.overboardFor > 1.5;
 
     let kind: ScriptKind = 'rest';
+    let guiding = false;
+    // Looking over a shoulder while backing up is not asking to turn round: back off straight.
+    const backing = this.partnerKind === 'back';
+    if (backing && !this.backing) this.aim.hold(sim.heading);
+    this.backing = backing;
+    this.aim.update(this.guide, sim.heading, dt, !backing);
     if (this.pulling || this.bailing) {
       kind = 'rest';
     } else if (sim.pinned >= 0) {
@@ -89,20 +140,76 @@ export class ComputerPaddler {
       if (blade.x !== 0 && blade.under > 0) arm.side = other(partnerSide);
       if (this.partnerKind === 'rudder') kind = 'forward';
       else if (this.partnerKind !== 'none') kind = this.partnerKind;
+      guiding = this.partnerKind === 'forward' || this.partnerKind === 'back';
+    } else if (this.aim.called) {
+      // Told to turn while the player rests.
+      kind = 'forward';
+      guiding = true;
+    }
+    if (guiding) {
+      kind = this.guideStroke(sim, kind, active, dt);
+    } else {
+      // The player is steering, or nobody is paddling: wherever she points then is where to carry on.
+      if (!this.aim.called) this.aim.heading = sim.heading;
+      arm.skew = 0;
+      this.turning = null;
     }
     arm.kind = kind;
     arm.period = this.partnerPeriod;
 
+    const off = guiding ? wrapAngle(this.aim.heading - sim.heading) : 0;
+    this.look += (clamp(off, 0.9) - this.look) * Math.min(1, dt * 4);
     // Lean with the player and against the roll, half a beat late, as a person would.
     const target = sim.pinned >= 0 ? sim.pinSide * 0.26 : clamp(-sim.roll * 1.7 + partner.lean * 0.25, 0.24);
     this.lean += (target - this.lean) * Math.min(1, dt * 3.5);
     arm.update(dt, this.lean);
   }
+
+  /** What the player's stroke is for: the kind that has done most of its work. */
+  private judge(sim: CanoeSim, dt: number): void {
+    const { blade } = sim.crew[otherSeat(this.seat)];
+    // Every stroke stops for a moment as it goes in and comes out: only a blade kept still is braking.
+    this.seenFor = blade.kind === this.seen ? this.seenFor + dt : 0;
+    this.seen = blade.kind;
+    if (blade.under <= 0.2 || blade.strength <= 0.2) return;
+    if (blade.kind === 'hold' || blade.kind === 'rudder') {
+      if (this.seenFor > (blade.kind === 'hold' ? HOLD_SECONDS : 0.06)) this.partnerKind = blade.kind;
+      return;
+    }
+    if (blade.kind === 'none') return;
+    const { work } = this;
+    work[blade.kind] += blade.strength * dt;
+    const all = work.forward + work.back + work.draw + work.pry;
+    const steering = blade.kind === 'draw' || blade.kind === 'pry';
+    if (this.seenFor > (steering ? STEER_SECONDS : 0.06) && work[blade.kind] > MOSTLY * all) this.partnerKind = blade.kind;
+  }
+
+  /** Shape a forward or back stroke to bring her onto the aim and keep her there. */
+  private guideStroke(sim: CanoeSim, going: ScriptKind, moving: boolean, dt: number): ScriptKind {
+    const { arm, aim } = this;
+    // Going sideways with the current or the last turn, she points a little past the aim, so that she travels to it.
+    const adrift = sim.speed > DRIFT_SPEED && going === 'forward' ? wrapAngle(aim.heading - Math.atan2(sim.vx, -sim.vz)) : 0;
+    const past = Math.abs(adrift) < DRIFT_WIDEST ? clamp(adrift * PER_DRIFT, PAST_MOST) : 0;
+    const off = wrapAngle(aim.heading - sim.heading) + past;
+    // Already coming round to the aim is nothing to learn from.
+    const closing = off * sim.spin > 0 && Math.abs(sim.spin) > 0.02;
+    if (moving && !closing && Math.abs(off) < LEARN_WITHIN) this.evening = clamp(this.evening + off * LEARN * dt, LEARN_MOST);
+    const right = off * PER_ANGLE - sim.spin * PER_SPIN + this.evening;
+    // Pushing the blade out moves this end of the canoe the other way; the stern goes left to turn her right.
+    const out = (arm.side === 'right' ? -1 : 1) * (this.seat === 'bow' ? 1 : -1);
+    arm.skew = clamp(right * out, SKEW_MOST);
+    // A stroke once begun is finished.
+    if (!arm.pulling) {
+      // Sitting so far back, a stern draw turns her less than a wide sweep that pulls in at the end.
+      const sweep = moving && this.seat === 'stern' && off * out < 0;
+      const far = !sweep && Math.abs(off) > (this.turning ? TURN_TO : TURN_FROM);
+      this.turning = far || !moving ? (off * out > 0 ? 'pry' : 'draw') : null;
+    }
+    return this.turning ?? going;
+  }
 }
 
 const clamp = (v: number, most: number): number => (v > most ? most : v < -most ? -most : v);
-
-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * A good line down the river: the offset from the centre at each metre,
@@ -200,9 +307,9 @@ export class Pilot {
     const dx = this.at.x - sim.x;
     const dz = this.at.z - sim.z;
     const aim = Math.atan2(dx, -dz);
-    const want = wrap(aim - sim.heading) - sim.spin * 0.7;
+    const want = wrapAngle(aim - sim.heading) - sim.spin * 0.7;
     // Which way she is really going, current and all.
-    const drift = sim.speed > 0.4 ? wrap(aim - Math.atan2(sim.vx, -sim.vz)) : 0;
+    const drift = sim.speed > 0.4 ? wrapAngle(aim - Math.atan2(sim.vx, -sim.vz)) : 0;
     const { bow, stern } = this.arms;
     // The bow paddles on the right and the stern on the left throughout. Two draws turn her right and two prys left;
     // a draw with a pry slides her sideways.

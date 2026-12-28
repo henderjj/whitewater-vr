@@ -150,6 +150,7 @@ export class SeatSystem extends createSystem({}) {
     this.fade(dt);
     if (this.world.session) this.sit(dt);
     else this.hold();
+    paddling.outside = !this.world.session && seatView.chase;
   }
 
   /** In the dark for capsizes and changes of river; the ring closes in while the canoe turns fast. */

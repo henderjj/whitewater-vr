@@ -14,7 +14,7 @@ First version, December 2026:
 | A run | Gates, bags, eddy checkpoints, penalties, medals, best run and ghost | [rivers.md](rivers.md) |
 | Rescues | Bailing by hand, hauling a swimmer in, working off a rock | [rivers.md](rivers.md) |
 | Two players | One shared canoe with prediction, seat swaps, voice, reconnecting | [networking.md](networking.md) |
-| One player | A computer paddler in the other seat | [paddling.md](paddling.md) |
+| One player | A computer paddler in the other seat, who keeps her straight and steers to where you look or push a thumbstick | [paddling.md](paddling.md) |
 | Comfort | Level horizon, spin caps, Gentle river, dark or spray ring, recentre | [comfort.md](comfort.md) |
 | Look and sound | Low-poly rivers, foam that follows the current, procedural sound | [graphics.md](graphics.md), [sound.md](sound.md) |
 | Menus and tips | River picker, game menu, Practice buttons, tips, slate and result board | [start-and-menu.md](start-and-menu.md) |
@@ -23,9 +23,9 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 
 ## Waiting on a headset check
 
-Nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
+Apart from one first quick try, nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
 
-1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes.
+1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there) is new since.
 2. [Two players](networking.md#headset-check-two-players): your own stroke feels immediate.
 3. [Comfort](comfort.md#headset-check): ten minutes on Willow Run.
 4. [The rivers](rivers.md#headset-check) and the Practice buttons.

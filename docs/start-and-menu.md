@@ -37,6 +37,7 @@ How it should look and work (each rule fixed something a headset playtest found 
 | You | Jacket | Eight swatches |
 | You | Seat | Bow, Stern (in a crew, once both want it) |
 | You | Holding the paddle | Squeeze, Press once |
+| You | Computer aims | Where I look, By thumbstick (playing solo) |
 | You | Seat position | Recentre |
 | Comfort | Gentle river | Off, On (on for both if either asks) |
 | Comfort | When turning fast | Dark ring, Spray, Nothing |

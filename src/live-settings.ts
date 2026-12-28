@@ -33,6 +33,15 @@ export const LIVE_ITEMS: readonly LiveItem[] = [
     current: (s) => s.grip,
   },
   {
+    key: 'mate',
+    label: 'Computer aims',
+    options: [
+      ['look', 'Where I look'],
+      ['stick', 'By thumbstick'],
+    ],
+    current: (s) => s.mate,
+  },
+  {
     key: 'vignette',
     label: 'When turning fast',
     options: [
