@@ -137,6 +137,7 @@ export class CanoeSim {
   private grace = 0;
   private throwWait = 5;
   private readonly spot: Located = { s: 0, n: 0, i: 0 };
+  private readonly shore = { x: 0, z: 0 };
   /** The last blade's shove on something solid, N, and where on her it acts, canoe space. */
   private shoveX = 0;
   private shoveZ = 0;
@@ -234,17 +235,14 @@ export class CanoeSim {
       if (i === 0) bowY = w.y;
       if (i === 4) sternY = w.y;
       // The banks: shelving stones that slow and turn her back.
-      const n = river.loc.n;
-      const over = Math.abs(n) - (river.half[at] - 0.45);
+      const over = river.outBy(river.loc) - (river.half[at] - 0.45);
       if (over > 0) {
-        const inward = n > 0 ? -1 : 1;
-        // Right of downstream, in canoe space.
-        const rx = -river.tz[at] * cos + river.tx[at] * sin;
-        const push = inward * Math.min(1.2, over) * 520 * rx;
+        river.shoreward(river.loc, this.shore);
+        const back = -Math.min(1.2, over) * 520;
+        const push = back * (this.shore.x * cos + this.shore.z * sin);
         bankPush += push;
         bankTorque -= lz * push;
-        const rz = river.tz[at] * sin + river.tx[at] * cos;
-        fz += inward * Math.min(1.2, over) * 520 * rz - uz * 25;
+        fz += back * (this.shore.z * cos - this.shore.x * sin) - uz * 25;
         fx -= ux * 40;
       }
     }
@@ -427,10 +425,10 @@ export class CanoeSim {
       }
     }
     river.locate(x, z, this.hint, spot);
-    const past = river.pastBank(spot.i, spot.n, h);
+    const past = river.pastBank(spot, h);
     if (past > this.deep) {
-      const side = spot.n > 0 ? 1 : -1;
-      this.found(past, river.tz[spot.i] * side, -river.tx[spot.i] * side, lx, lz);
+      river.shoreward(spot, this.shore);
+      this.found(past, -this.shore.x, -this.shore.z, lx, lz);
       this.onBank = true;
     }
   }

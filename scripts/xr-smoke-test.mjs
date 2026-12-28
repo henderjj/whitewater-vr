@@ -996,6 +996,28 @@ async function main() {
     done?.phase === 'finished' && done.result !== null,
     JSON.stringify(done?.result),
   );
+  // Sent at the far shore as fast as anyone goes: she must stop at it, on the water.
+  const movedBefore = evalInApp(`(() => {
+    const { game, stats } = window.__run;
+    const { sim, river } = game;
+    const at = { x: 0, z: 0 };
+    river.toWorld(river.length, 0, at);
+    sim.reset(at.x, at.z, river.headingAt(river.length));
+    sim.vx = Math.sin(sim.heading) * 3.5;
+    sim.vz = -Math.cos(sim.heading) * 3.5;
+    return stats.movedFor;
+  })()`);
+  await waitFor('ten seconds on the river', () => evalInApp('window.__run.stats.movedFor') > movedBefore + 10, 120000);
+  const atEnd = evalInApp(`(() => {
+    const { sim, river } = window.__run.game;
+    river.locate(sim.x, sim.z, -1, river.loc);
+    return { shore: river.halfAt(sim.s) - river.outBy(river.loc), speed: sim.speed };
+  })()`);
+  check(
+    'The shore past the take-out stops the canoe on the water',
+    atEnd.shore > 0 && atEnd.speed < 1.5,
+    `${atEnd.shore.toFixed(1)} m of water left, ${atEnd.speed.toFixed(2)} m/s`,
+  );
   await menuButtonPress();
   await sleep(500);
   await rayClick(elementPosition('menu-panel', 'menu-restart'));

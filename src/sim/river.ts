@@ -160,6 +160,9 @@ const smooth = (a: number, b: number, v: number): number => {
 
 /** How far under the surface a rock can be and still catch the hull, m. */
 const HULL_DRAFT = 0.12;
+/** The current picks up over the first metres, and dies away over this far past the take-out, m. */
+const RISE_LENGTH = 10;
+const CALM_LENGTH = 20;
 /** How far beyond a feature's own reach it is still looked at, m. */
 const FEATURE_MARGIN = 2;
 
@@ -224,6 +227,12 @@ export class River {
     this.half = soften(width, 6).map((w) => (w / 2) * (spec.lake ? 1 : 1 + L.rise * 0.12));
     this.speed = soften(speed, 5).map((v) => v * (spec.lake ? 1 : L.speed) * pace);
     const drops = soften(fall, 3);
+    // Both ends are still pools, closed by a round shore (`outBy`).
+    for (let i = 0; i < count; i++) {
+      const calm = 1 - smooth(spec.finish, Math.min(total, spec.finish + CALM_LENGTH), i);
+      this.speed[i] *= smooth(0, RISE_LENGTH, i) * calm;
+      drops[i] *= calm;
+    }
     this.x = new Float32Array(count);
     this.z = new Float32Array(count);
     this.tx = new Float32Array(count);
@@ -314,15 +323,40 @@ export class River {
     return Math.atan2(this.tx[i], -this.tz[i]);
   }
 
+  /** How far past either end a station is, m: negative upstream of the start, 0 along the river. */
+  private beyond(s: number): number {
+    return s < 0 ? s : s > this.length ? s - this.length : 0;
+  }
+
   /**
-   * How far past the bank a point is: `n` from the centre line, near sample
-   * `i`, and `h` above the water. The bed shelves, so something held deep
-   * meets it before the water's edge. Negative clear of it.
+   * How far out a point is, to hold against `half`: from the centre line
+   * along the river, and from the line's end past either end, where the
+   * shore goes round in a half circle.
    */
-  pastBank(i: number, n: number, h: number): number {
+  outBy(at: Located): number {
+    const b = this.beyond(at.s);
+    return b === 0 ? Math.abs(at.n) : Math.sqrt(at.n * at.n + b * b);
+  }
+
+  /** Which way the nearest shore is from a point, a unit vector in world space. */
+  shoreward(at: Located, out: { x: number; z: number }): void {
+    const b = this.beyond(at.s);
+    const d = Math.sqrt(at.n * at.n + b * b) || 1;
+    const across = at.n / d;
+    const along = b / d;
+    out.x = this.tx[at.i] * along - this.tz[at.i] * across;
+    out.z = this.tz[at.i] * along + this.tx[at.i] * across;
+  }
+
+  /**
+   * How far past the bank a point is, `h` above the water. The bed shelves,
+   * so something held deep meets it before the water's edge. Negative clear
+   * of it.
+   */
+  pastBank(at: Located, h: number): number {
     const g = h + this.rise;
     if (g > BEACH_SLOPE * BEACH_WIDE) return -1;
-    return Math.abs(n) - this.half[i] - g / (g <= 0 ? BED_SLOPE : BEACH_SLOPE) + this.bankShift;
+    return this.outBy(at) - this.half[at.i] - g / (g <= 0 ? BED_SLOPE : BEACH_SLOPE) + this.bankShift;
   }
 
   /** The banks stay where they are when the water rises: how far its edge has moved up them, m. */

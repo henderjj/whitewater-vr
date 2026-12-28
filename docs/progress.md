@@ -51,6 +51,12 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 | The lower hand slides up and down the shaft | The glove was put level with the real hand every frame, and two hands with nothing between them never keep their distance | [Each hand stays where it took hold](paddling.md#what-the-players-do) |
 | The paddle once flipped in the hands | Two causes, both repeated in tests. With both hands on it, a blade raised 10 degrees above level swapped the hands' ends. And a hand taking hold again got the T-grip whenever it was the higher, by however little | Taking hold never turns it end for end; both hands change ends only with the blade well up for a moment |
 
+**The same day, second run:**
+
+| Found | Cause | Fix |
+| --- | --- | --- |
+| Past the finish the water stops, and the canoe floats on through empty space and the scenery | On every river the water and banks were cut off square 23 to 40 m past the finish, while the current and the canoe went on for ever. The start had the same hole upstream | [A still pool with a shore round it](rivers.md#where-a-river-ends) at both ends |
+
 These fixes are waiting for another look in the headset.
 
 ## Waiting on a headset check
