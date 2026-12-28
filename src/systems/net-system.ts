@@ -67,6 +67,11 @@ function loadCrewColor(): number {
   }
 }
 
+/** A coat colour for the computer paddler that isn't this player's. */
+function otherColor(mine: number): number {
+  return (mine + 1) % CREW_COLORS.length;
+}
+
 /** This player's coat colour, for their own hands (OwnHandsSystem). */
 export const crewLook = { color: 0 };
 
@@ -230,7 +235,7 @@ export class NetSystem extends createSystem({}) {
   private statsTimer = 0;
   private color = loadCrewColor();
   /** The crewmate's coat colour, as last told. */
-  private remoteColor = 1;
+  private remoteColor = otherColor(this.color);
 
   init(): void {
     crewLook.color = this.color;
@@ -267,6 +272,7 @@ export class NetSystem extends createSystem({}) {
           this.sentAway = null;
           this.connectedAt = performance.now();
           if (state !== 'connected') {
+            if (this.remoteColor === this.color) this.recolorRemote(otherColor(this.color));
             this.voice.stopRemote();
             this.haveRemote = false;
             this.buffer.clear();
@@ -525,6 +531,9 @@ export class NetSystem extends createSystem({}) {
     }
     if (this.session.state === 'connected') {
       this.session.sendEvent({ t: 'look', color: index });
+    } else {
+      // The computer paddler steps out of this player's colour.
+      this.recolorRemote(otherColor(index));
     }
   }
 
