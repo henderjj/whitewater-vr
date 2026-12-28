@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fingerCurl, HandGrip, JOINT_COUNT } from '../src/sim/hand-grip.js';
+import { fingerCurl, gripsOn, HandGrip, JOINT_COUNT, UNSEEN_HOLD } from '../src/sim/hand-grip.js';
 
 /** Bone lengths from each finger's metacarpal joint to its tip, m. */
 const BONES = [0.065, 0.04, 0.025, 0.02];
@@ -64,5 +64,22 @@ describe('HandGrip', () => {
     expect(grip.pinch).toBe(true);
     expect(grip.update(handJoints(0, 0.03))).toBe(true);
     expect(grip.update(handJoints(0, 0.05))).toBe(false);
+  });
+});
+
+describe('keeping hold', () => {
+  it('starts only with a squeeze, and then outlasts one that relaxes a little', () => {
+    expect(gripsOn(false, false, 0.45, 0)).toBe(false);
+    expect(gripsOn(false, true, 0.6, 0)).toBe(true);
+    expect(gripsOn(true, false, 0.45, 0)).toBe(true);
+    expect(gripsOn(true, false, 0.1, 0)).toBe(false);
+  });
+
+  it('lasts a second out of the headset’s sight, and is never taken up there', () => {
+    expect(gripsOn(true, false, 0, UNSEEN_HOLD * 0.9)).toBe(true);
+    expect(gripsOn(true, false, 0, UNSEEN_HOLD * 1.1)).toBe(false);
+    expect(gripsOn(false, false, 0, 0.1)).toBe(false);
+    // A controller that still reports its button is believed for as long as it does.
+    expect(gripsOn(true, true, 1, 30)).toBe(true);
   });
 });

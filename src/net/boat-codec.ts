@@ -9,9 +9,10 @@ import type { BoatMotion } from '../sim/reconcile.js';
 import type { PaddleState } from '../sim/paddle.js';
 import { PacketType } from './pose-codec.js';
 
-export const PADDLE_PACKET_BYTES = 34;
-/** Before it said how the blade is turned: a page on that build still sends these. */
+export const PADDLE_PACKET_BYTES = 35;
+/** Before it said how the blade is turned, and before it said where the lower hand is: pages on those builds still send these. */
 const PADDLE_PACKET_BYTES_V1 = 28;
+const PADDLE_PACKET_BYTES_V2 = 34;
 export const BOAT_PACKET_BYTES = 40;
 
 export interface PaddlePacket {
@@ -81,6 +82,7 @@ export function encodePaddle(buffer: ArrayBuffer, info: PaddlePacket, p: PaddleS
   v.setInt16(28, i16(p.wide.x * 30000));
   v.setInt16(30, i16(p.wide.y * 30000));
   v.setInt16(32, i16(p.wide.z * 30000));
+  v.setUint8(34, u8(p.spread * 200));
   return PADDLE_PACKET_BYTES;
 }
 
@@ -102,7 +104,8 @@ export function decodePaddle(v: DataView, info: PaddlePacket, p: PaddleState): b
   p.vel.y = v.getInt16(22) / 1000;
   p.vel.z = v.getInt16(24) / 1000;
   info.lean = v.getInt16(26) / 10000;
-  p.angled = v.byteLength >= PADDLE_PACKET_BYTES && (flags & 4) !== 0;
+  p.spread = v.byteLength >= PADDLE_PACKET_BYTES ? v.getUint8(34) / 200 : 0;
+  p.angled = v.byteLength >= PADDLE_PACKET_BYTES_V2 && (flags & 4) !== 0;
   if (p.angled) {
     p.wide.x = v.getInt16(28) / 30000;
     p.wide.y = v.getInt16(30) / 30000;

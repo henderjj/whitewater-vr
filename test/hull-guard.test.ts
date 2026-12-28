@@ -63,7 +63,7 @@ describe("the paddle and the canoe's side", () => {
       hold(hands, p, top, { x, y, z: Z });
       const meant = new Vector3(x - top.x, y - top.y, 0).normalize();
       expect(meant.angleTo(new Vector3(p.dir.x, p.dir.y, p.dir.z))).toBeLessThan(TIP_MOST + 0.03);
-      expect(p.grip.x).toBe(top.x);
+      expect(p.grip.x).toBeCloseTo(top.x, 9);
       const tip = at(p, PADDLE_LENGTH);
       if (last) expect(Math.hypot(tip.x - last.x, tip.y - last.y)).toBeLessThan(0.12);
       last = tip;

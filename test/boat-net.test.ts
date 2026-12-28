@@ -26,6 +26,7 @@ describe('the canoe packets', () => {
     p.held = true;
     p.power = 1;
     p.angled = true;
+    p.spread = 0.715;
     expect(encodePaddle(buffer, { gen: 257, timeMs: 1234.9, lean: -0.21, hauling: true }, p)).toBe(PADDLE_PACKET_BYTES);
     const out = createPaddle('bow');
     const info: PaddlePacket = { gen: 0, timeMs: 0, lean: 0, hauling: false };
@@ -36,7 +37,11 @@ describe('the canoe packets', () => {
     }
     expect(out.held).toBe(true);
     expect(out.angled).toBe(true);
-    // A page on the build before sends no blade angle, so it can't count.
+    expect(out.spread).toBeCloseTo(0.715, 3);
+    // Pages on older builds don't say where the lower hand is, nor, before that, the blade's angle, which then can't count.
+    expect(decodePaddle(new DataView(buffer, 0, 34), info, out)).toBe(true);
+    expect(out.angled).toBe(true);
+    expect(out.spread).toBe(0);
     expect(decodePaddle(new DataView(buffer, 0, 28), info, out)).toBe(true);
     expect(out.angled).toBe(false);
     expect(out.grip.x).toBeCloseTo(p.grip.x, 3);

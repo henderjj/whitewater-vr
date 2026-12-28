@@ -48,6 +48,8 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 | No way to push off a bank | Only rocks pushed back at the blade, and weakly | [Shoving off](paddling.md#shoving-off) banks, rocks and fallen trees |
 | The paddle passes through the canoe | Nothing stopped it | [It stops against the sides](paddling.md#the-paddle-and-the-canoe), and gives way before it can spoil a stroke |
 | The bailer hangs through parts of the canoe, and passes through it in the hand | It hung on nothing, and nothing stopped it | A peg clear of the canoe and the legs, and it stops against the sides, floor, seats and thwarts |
+| The lower hand slides up and down the shaft | The glove was put level with the real hand every frame, and two hands with nothing between them never keep their distance | [Each hand stays where it took hold](paddling.md#what-the-players-do) |
+| The paddle once flipped in the hands | Two causes, both repeated in tests. With both hands on it, a blade raised 10 degrees above level swapped the hands' ends. And a hand taking hold again got the T-grip whenever it was the higher, by however little | Taking hold never turns it end for end; both hands change ends only with the blade well up for a moment |
 
 These fixes are waiting for another look in the headset.
 
@@ -55,7 +57,7 @@ These fixes are waiting for another look in the headset.
 
 Apart from one first quick try, nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
 
-1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there) and the blade's angle (steps 7 and 8), shoving off (9 and 10), the paddle against the canoe (11) and the bailer (12) are new since.
+1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there), hands that stay put on the paddle (step 3), the blade's angle (steps 7 and 8), shoving off (9 and 10), the paddle against the canoe (11) and the bailer (12) are new since.
 2. [Two players](networking.md#headset-check-two-players): your own stroke feels immediate.
 3. [Comfort](comfort.md#headset-check): ten minutes on Willow Run.
 4. [The rivers](rivers.md#headset-check) and the Practice buttons.

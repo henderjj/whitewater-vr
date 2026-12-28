@@ -17,7 +17,7 @@ Measured between two test pages: the canoes are 2.5 cm apart at 2 m/s on a clean
 | What | Channel | From | Size and rate |
 | --- | --- | --- | --- |
 | Head, hands, fingers, what each hand holds | unreliable | both | 54 bytes, 45 a second |
-| Paddle (type 6): grip, direction, blade speed, lean, hauling, which way the blade is turned and whether that counts | unreliable | both | 34 bytes, 45 a second |
+| Paddle (type 6): grip, direction, blade speed, lean, hauling, which way the blade is turned and whether that counts, where the lower hand holds | unreliable | both | 35 bytes, 45 a second |
 | Canoe (type 5): place, speed, spin, roll, water, clock, wave time, pin, haul, tipping | unreliable | host | 40 bytes, 45 a second |
 | `run`: river, water, canoe, seats, gates, bags, capsizes, phase, result | reliable | host | when it changes |
 | `ask`: restart, change river, bail, take a bag, Practice buttons | reliable | guest | on a press |

@@ -77,7 +77,7 @@ Rendering traps:
 
 Bodies, hands and comfort:
 
-- The player's own body: hands only, no arms. Pose the gloves from trigger, grip and touch sensors (`src/sim/hand-pose.ts`); lock them onto handles while gripped; let go when the real hand strays 25 cm from the handle. The crewmate can be drawn whole: in Track & Barrel VR a flat low-poly crewman made in code, its arms reaching into its gloves, read better than floating hands and better than a textured human model. Hang a seated crewmate's body from the seat, not the head, or it comes apart and stretches as they lean.
+- The player's own body: hands only, no arms. Pose the gloves from trigger, grip and touch sensors (`src/sim/hand-pose.ts`); lock them onto handles while gripped; let go when the real hand strays 25 cm from the handle (never from the paddle, which goes with the hands: a hand dropped while it still squeezes takes hold again somewhere else, and the paddle flips). The crewmate can be drawn whole: in Track & Barrel VR a flat low-poly crewman made in code, its arms reaching into its gloves, read better than floating hands and better than a textured human model. Hang a seated crewmate's body from the seat, not the head, or it comes apart and stretches as they lean.
 - WebXR grip space has its origin at the fist with −Z along the handle towards the thumb: align a held thing to the model's own fist axis (`FIST_AXIS`), not the controller's.
 - Read grip state from `grip` in `src/systems/grip-system.ts`, not the gamepad, so controllers and tracked hands (fist or pinch) both work.
 - The player sits with their eyes 1.0 m above the canoe floor. Put everything they use between hip and chest height, within arm's reach of the seat.
