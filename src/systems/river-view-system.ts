@@ -25,6 +25,7 @@ import { frameDelta } from '../sim/frame-clock.js';
 import { ghostAt, PACK_AFLOAT } from '../sim/run.js';
 import { createWater } from '../sim/river.js';
 import { tilt } from './aboard-system.js';
+import { tiltRiders } from './riders.js';
 import { splashes } from './splash.js';
 
 const FOG = 0xcfdfe8;
@@ -148,6 +149,7 @@ export class RiverViewSystem extends createSystem({}) {
     this.sky.rotation.y = sim.heading;
     this.boat.rotation.z = -tilt(sim.roll);
     this.boat.rotation.x = Math.max(-0.05, Math.min(0.05, sim.pitch));
+    tiltRiders(this.boat);
     this.legs.position.z = SEAT_Z[game.mySeat];
     this.legs.visible = sim.overboard !== game.mySeat;
     this.waterMaterial.uniforms.uTime.value = sim.time;
