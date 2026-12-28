@@ -27,7 +27,7 @@ export const HoldKind = {
   /** The paddle's T-grip, and its shaft (PaddleSystem). */
   PaddleTop: 1,
   PaddleLow: 2,
-  /** The bailer: drawn in the hand, so the hand isn't locked (AboardSystem). */
+  /** The bailer (AboardSystem): it follows the hand, except where the canoe holds it back. */
   Bailer: 3,
   /** The swimmer's hand (AboardSystem): not locked either. */
   Mate: 4,

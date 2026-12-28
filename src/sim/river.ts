@@ -110,6 +110,36 @@ export interface Obstacle {
   z: number;
   r: number;
   strainer: boolean;
+  /** A rock's own radius: `r` is less for one that only just catches the hull. */
+  rock: number;
+  /** How far it stands above the water (negative: under it), and how tall it is from its widest part up, m. */
+  top: number;
+  tall: number;
+}
+
+/** A rock's height from its widest part up, m. */
+export function rockHeight(r: number): number {
+  return Math.max(0.9, r * 0.85);
+}
+/** How much wider than its collision circle's `r` a rock is drawn. */
+export const ROCK_WIDE = 1.06;
+
+/** How far from its middle an obstacle's side is, `h` above the water, m; 0 over its top. */
+export function obstacleReach(o: Obstacle, h: number): number {
+  if (h >= o.top) return 0;
+  if (o.strainer) return o.r;
+  const up = (h - o.top) / o.tall + 1;
+  return o.rock * ROCK_WIDE * (up > 0 ? Math.sqrt(1 - up * up) : 1);
+}
+
+/** The slope of the bed beside the bank, and of the beach above it, and how wide the beach is, m. */
+const BED_SLOPE = 0.55;
+const BEACH_SLOPE = 0.24;
+const BEACH_WIDE = 2.2;
+
+/** The ground's height above the medium-water surface close to the water, `d` m up the bank from its edge. */
+export function shoreHeight(d: number): number {
+  return d <= 0 ? d * BED_SLOPE : BEACH_SLOPE * Math.min(d, BEACH_WIDE);
 }
 
 /** An eddy players can rest in; reaching one saves the run there. */
@@ -227,7 +257,15 @@ export class River {
       to = f.s + wakeLength(f.r) + 12;
       if (over > -HULL_DRAFT) {
         this.toWorld(f.s, f.n, p);
-        this.obstacles.push({ x: p.x, z: p.z, r: f.r * (over > 0.25 ? 1 : 0.8), strainer: false });
+        this.obstacles.push({
+          x: p.x,
+          z: p.z,
+          r: f.r * (over > 0.25 ? 1 : 0.8),
+          strainer: false,
+          rock: f.r,
+          top: over,
+          tall: rockHeight(f.r),
+        });
       }
       // Behind a big rock there is room to rest.
       if (over > 0.1 && f.r >= 1.5) this.addCheckpoint(f.s + f.r + 2.6, f.n, f.r + 1.3);
@@ -245,7 +283,7 @@ export class River {
         const out = f.reach * ((k + 0.5) / steps);
         // A fallen tree leans a little downstream.
         this.toWorld(f.s + out * 0.25, f.side * (this.halfAt(f.s) - out), p);
-        this.obstacles.push({ x: p.x, z: p.z, r: 0.38, strainer: true });
+        this.obstacles.push({ x: p.x, z: p.z, r: 0.38, strainer: true, rock: 0.38, top: 1.1, tall: 1 });
       }
       from = f.s - 3;
       to = f.s + 5;
@@ -274,6 +312,22 @@ export class River {
   headingAt(s: number): number {
     const i = this.index(s);
     return Math.atan2(this.tx[i], -this.tz[i]);
+  }
+
+  /**
+   * How far past the bank a point is: `n` from the centre line, near sample
+   * `i`, and `h` above the water. The bed shelves, so something held deep
+   * meets it before the water's edge. Negative clear of it.
+   */
+  pastBank(i: number, n: number, h: number): number {
+    const g = h + this.rise;
+    if (g > BEACH_SLOPE * BEACH_WIDE) return -1;
+    return Math.abs(n) - this.half[i] - g / (g <= 0 ? BED_SLOPE : BEACH_SLOPE) + this.bankShift;
+  }
+
+  /** The banks stay where they are when the water rises: how far its edge has moved up them, m. */
+  get bankShift(): number {
+    return this.rise / BED_SLOPE / 2;
   }
 
   bankAt(s: number): BankKind {

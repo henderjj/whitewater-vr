@@ -36,7 +36,7 @@ Each of the three rivers runs at three **water levels**. Low is 22 cm down and a
 
 ## Trouble
 
-- **Water aboard** makes her heavy, slow and tippy; 160 litres swamps her. Take the yellow jug by your left hip, scoop low and tip it over the side: 8 litres a time.
+- **Water aboard** makes her heavy, slow and tippy; 160 litres swamps her. Take the yellow jug hanging ahead of your left knee, scoop low and tip it over the side: 8 litres a time.
 - **Pinned** broadside on a rock (over a second in a strong current): both lean towards the rock and shove with the paddles for about a second and a half.
 - **Thrown out** by a hard knock or a big hole: you hang on to the gunwale, so your view stays with the boat, and your crewmate reaches over and squeezes to pull you in. If nobody can for 12 seconds you climb back yourself, so a run never sticks.
 

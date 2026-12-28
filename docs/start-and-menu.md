@@ -46,7 +46,7 @@ How it should look and work (each rule fixed something a headset playtest found 
 | Sound and view | Tips | On, Off |
 | Sound and view | Perf HUD (X) | On, Off |
 | Sound and view | Frame rate (Hz), Foveation | 72 to 120; Off, Half, Full |
-| Practice | Go to | Next eddy, On a rock |
+| Practice | Go to | Next eddy, By the bank, On a rock |
 | Practice | Try | Fall in, Take on water, Capsize |
 
 A run that used a Practice button sets no best time.

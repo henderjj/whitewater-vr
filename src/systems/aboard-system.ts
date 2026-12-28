@@ -2,11 +2,13 @@ import { createSystem, Group, Mesh, Quaternion, Vector3, VisibilityState } from 
 import { crewSeat, game } from '../game-state.js';
 import { createBailer, createPack } from '../scene-assets/canoe.scene-asset.js';
 import { SWIM_EYE, SWIM_OUT } from '../scene-assets/avatar.scene-asset.js';
-import { gunwaleHeight, hullHalfWidth, SEAT_Z, type Seat, SEATS, WATERLINE } from '../sim/canoe.js';
+import { BailerGuard, bailerHome } from '../sim/bailer.js';
+import { hullHalfWidth, SEAT_Z, type Seat, SEATS, WATERLINE } from '../sim/canoe.js';
+import { FIST_AXIS } from '../sim/fist.js';
 import { frameDelta } from '../sim/frame-clock.js';
 import { PACK_ABOARD, PACK_AFLOAT, PACK_REACH } from '../sim/run.js';
 import { grip, handUse } from './grip-system.js';
-import { HoldKind } from './hand-lock.js';
+import { HoldKind, lockResolvers } from './hand-lock.js';
 import { buzz } from './haptics.js';
 import { netLink } from './net-system.js';
 import { fistOf, paddling } from './paddle-system.js';
@@ -27,12 +29,6 @@ const SCOOP_SECONDS = 1.25;
 const HOOK_REACH = 0.42;
 const HOOK_REACH_FLAT = 1.7;
 
-/** Where each seat's bailer hangs, inside the left gunwale by the hip. */
-function bailerHome(seat: Seat, out: Vector3): Vector3 {
-  const z = SEAT_Z[seat] - 0.12;
-  return out.set(-(hullHalfWidth(z) - 0.12), gunwaleHeight(z) - 0.04, z);
-}
-
 /**
  * The jobs in the canoe besides paddling: bailing, fishing floating bags
  * out of the river, and hauling a swimmer back in. Runs before PaddleSystem,
@@ -50,6 +46,10 @@ export class AboardSystem extends createSystem({}) {
   private readonly scale = new Vector3();
   private readonly home = new Vector3();
   private readonly point = { x: 0, z: 0 };
+  /** Keeps each bailer out of the canoe's sides while it is carried, and which hand carries it. */
+  private readonly guards: Record<Seat, BailerGuard> = { bow: new BailerGuard(), stern: new BailerGuard() };
+  private readonly carried: Record<Seat, 'left' | 'right' | null> = { bow: null, stern: null };
+  private readonly upright = new Vector3();
   private scoop = 0;
   private asked = -1;
   private askedAt = 0;
@@ -71,6 +71,14 @@ export class AboardSystem extends createSystem({}) {
       this.hold.add(pack);
       this.lashed.push(pack);
     }
+    // The glove goes where the bailer does, turned as the hand is.
+    lockResolvers.set(HoldKind.Bailer, (hand, point, axis) => {
+      const seat = Math.abs(hand.z - SEAT_Z.bow) < Math.abs(hand.z - SEAT_Z.stern) ? 'bow' : 'stern';
+      const { position, quaternion } = this.bailers[seat];
+      point.copy(this.carried[seat] ? position : hand);
+      axis.set(FIST_AXIS[0] * (this.carried[seat] === 'left' ? -1 : 1), FIST_AXIS[1], FIST_AXIS[2]).applyQuaternion(quaternion);
+    });
+    this.cleanupFuncs.push(() => lockResolvers.delete(HoldKind.Bailer));
     (window as unknown as { __aboard: unknown }).__aboard = {
       bailer: () => this.bailers[game.mySeat].position.toArray(),
       holder: () => this.holder,
@@ -87,20 +95,19 @@ export class AboardSystem extends createSystem({}) {
     const theirs = crewSeat();
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     paddling.hauling = false;
-    if (immersive && !paddling.scripted) this.byHand(mine, theirs);
+    if (immersive && !paddling.scripted) this.byHand(mine, theirs, dt);
     else this.byKey(mine, theirs, dt);
     this.hook(mine, immersive);
-    this.placeCrewBailer(theirs);
+    this.placeCrewBailer(theirs, dt);
     let n = 0;
     for (let i = 0; i < run.packs.length; i++) if (run.packs[i] === PACK_ABOARD) n++;
     for (let i = 0; i < this.lashed.length; i++) this.lashed[i].visible = i < n;
     this.hold.rotation.z = -tilt(sim.roll);
   }
 
-  private byHand(mine: Seat, theirs: Seat): void {
+  private byHand(mine: Seat, theirs: Seat, dt: number): void {
     const { sim } = game;
     bailerHome(mine, this.home);
-    const bailer = this.bailers[mine];
     for (const side of SIDES) {
       const g = grip[side];
       const space = this.player.gripSpaces[side];
@@ -113,9 +120,9 @@ export class AboardSystem extends createSystem({}) {
           this.full = false;
           handUse[side] = null;
         } else {
-          bailer.position.copy(this.fist);
-          bailer.quaternion.copy(this.quat);
-          this.work(side);
+          this.carry(mine, side, dt);
+          if (this.guards[mine].met) buzz(this.input.xr.gamepads[side]?.gamepad, side, 0.25, 30);
+          this.work(mine, side);
         }
         continue;
       }
@@ -144,10 +151,10 @@ export class AboardSystem extends createSystem({}) {
     if (this.holder === null) this.hang(mine);
   }
 
-  /** The bailer in a hand: it fills low in the boat and empties over the side, or turned over. */
-  private work(side: 'left' | 'right'): void {
+  /** The bailer in a hand: it fills low in the boat and empties over the side, or turned over. Where the jug is counts, not a hand gone through the hull. */
+  private work(seat: Seat, side: 'left' | 'right'): void {
     const { sim } = game;
-    const p = this.fist;
+    const p = this.guards[seat].at;
     const inside = Math.abs(p.x) < hullHalfWidth(p.z);
     if (!this.full) {
       if (inside && p.y < 0.44 && sim.water > 1) {
@@ -196,7 +203,7 @@ export class AboardSystem extends createSystem({}) {
         this.scoop -= SCOOP_SECONDS;
         if (sim.water > 0) this.empty(mine === 'bow' ? 0.7 : -0.7, SEAT_Z[mine] - 0.4);
       }
-      this.inHand(mine, paddling.pose?.holds ?? 0, true);
+      this.inHand(mine, paddling.pose?.holds ?? 0, true, dt);
     } else {
       this.scoop = 0;
       this.hang(mine);
@@ -235,17 +242,18 @@ export class AboardSystem extends createSystem({}) {
 
   private hang(seat: Seat): void {
     const bailer = this.bailers[seat];
+    this.carried[seat] = null;
     bailerHome(seat, bailer.position);
     bailer.quaternion.identity();
   }
 
   /** The crewmate's bailer: in the hand they hold it with, or hung up. */
-  private placeCrewBailer(seat: Seat): void {
-    if (netLink.crewDrawn) this.inHand(seat, netLink.remote.holds, false);
+  private placeCrewBailer(seat: Seat, dt: number): void {
+    if (netLink.crewDrawn) this.inHand(seat, netLink.remote.holds, false, dt);
     else this.hang(seat);
   }
 
-  private inHand(seat: Seat, holds: number, mine: boolean): void {
+  private inHand(seat: Seat, holds: number, mine: boolean, dt: number): void {
     const side = (holds & 15) === HoldKind.Bailer ? 'left' : holds >> 4 === HoldKind.Bailer ? 'right' : null;
     const pose = mine ? paddling.pose : netLink.remote;
     if (side === null || !pose) {
@@ -255,8 +263,19 @@ export class AboardSystem extends createSystem({}) {
     const p = pose[side];
     this.pos.set(p.px, p.py, p.pz);
     this.quat.set(p.qx, p.qy, p.qz, p.qw);
-    fistOf(this.pos, this.quat, side, this.bailers[seat].position);
-    this.bailers[seat].quaternion.copy(this.quat);
+    fistOf(this.pos, this.quat, side, this.fist);
+    this.carry(seat, side, dt);
+  }
+
+  /** A bailer goes with the fist at `fist`, turned by `quat`, as far as the canoe lets it. */
+  private carry(seat: Seat, side: 'left' | 'right', dt: number): void {
+    const guard = this.guards[seat];
+    const { position, quaternion } = this.bailers[seat];
+    if (this.carried[seat] !== side) guard.take(this.fist);
+    this.carried[seat] = side;
+    guard.update(this.fist, this.upright.set(0, 1, 0).applyQuaternion(this.quat), dt);
+    position.set(guard.at.x, guard.at.y, guard.at.z);
+    quaternion.copy(this.quat);
   }
 }
 
