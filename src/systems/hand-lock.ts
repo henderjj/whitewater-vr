@@ -100,17 +100,24 @@ export class LockedHand {
     this.fist.copy(this.centre).applyQuaternion(quat).add(pos);
     if (resolver) {
       resolver(this.fist, this.point, this.axis, this.palm.set(0, 0, 0));
-      // Grip it the way round the hand faces as it takes hold, and keep to that.
+      let towards = this.handAxis.dot(this.axis);
+      let sure = 0;
+      if (this.palm.lengthSq() > 0) {
+        // The thumb's end of a fist whose knuckles point as they do now and whose palm faces `palm`.
+        const m = this.side === 'left' ? -1 : 1;
+        this.forward.set(FIST_FORWARD[0] * m, FIST_FORWARD[1], FIST_FORWARD[2]).applyQuaternion(quat);
+        const round = this.forward.cross(this.palm).dot(this.axis) * m;
+        sure = Math.abs(round);
+        if (sure > 0.2) towards = round;
+      }
+      const sign = towards < 0 ? -1 : 1;
       if (!this.holding || kind !== this.kind) {
-        let towards = this.handAxis.dot(this.axis);
-        if (this.palm.lengthSq() > 0) {
-          // The thumb's end of a fist whose knuckles point as they do now and whose palm faces `palm`.
-          const m = this.side === 'left' ? -1 : 1;
-          this.forward.set(FIST_FORWARD[0] * m, FIST_FORWARD[1], FIST_FORWARD[2]).applyQuaternion(quat);
-          const round = this.forward.cross(this.palm).dot(this.axis) * m;
-          if (Math.abs(round) > 0.2) towards = round;
-        }
-        this.sign = towards < 0 ? -1 : 1;
+        // Grip it the way round the hand faces as it takes hold, and keep to that...
+        this.sign = sign;
+      } else if (sure > 0.6 && sign !== this.sign) {
+        // ...unless the palm is over it and the hand has plainly come round: ease on again the right way.
+        this.sign = sign;
+        this.blend = 0;
       }
       if (this.sign < 0) {
         this.axis.negate();

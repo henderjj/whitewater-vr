@@ -5,6 +5,7 @@ import { type AvatarPose, PacketType, type PoseSample } from '../net/pose-codec.
 import { createPaddleMesh } from '../scene-assets/canoe.scene-asset.js';
 import { SWIM_EYE, SWIM_OUT } from '../scene-assets/avatar.scene-asset.js';
 import { settings } from '../settings.js';
+import { HEAD_AHEAD, restingShoulder, shoulderAt } from '../sim/body.js';
 import { SEAT_EYE, SEAT_Z, type Seat, SEATS } from '../sim/canoe.js';
 import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD } from '../sim/fist.js';
 import { frameDelta } from '../sim/frame-clock.js';
@@ -69,6 +70,9 @@ export const paddling = {
  * goes into the shared simulation, which RunSystem then moves on, and is
  * drawn as one rigid paddle with the gloves locked to it (docs/paddling.md).
  */
+/** A shaft pointing down less than this, as a sine, is carried rather than paddled with. */
+const LEVEL = -0.4;
+
 export class PaddleSystem extends createSystem({}) {
   private readonly hands: Record<Seat, PaddleHands> = { bow: new PaddleHands(), stern: new PaddleHands() };
   private readonly keyArms: Record<Seat, StrokeArm> = { bow: new StrokeArm('bow'), stern: new StrokeArm('stern') };
@@ -100,7 +104,9 @@ export class PaddleSystem extends createSystem({}) {
   private readonly gaze = new Vector3();
   private readonly basis = new Matrix4();
   private readonly fistBasis = new Matrix4();
-  private readonly palmGoal = new Vector3();
+  private readonly shoulder = new Vector3();
+  /** The hand that `wide` last pointed along the thumb of, for scripted hands. */
+  private readonly thumbOf: Record<Seat, Side> = { bow: 'left', stern: 'left' };
   private received = 0;
   private localPose: AvatarPose | null = null;
 
@@ -476,8 +482,9 @@ export class PaddleSystem extends createSystem({}) {
     else if (hands) this.target.set(hands.wide.x, hands.wide.y, hands.wide.z);
     else if (kind === 'draw' || kind === 'pry' || kind === 'rudder') this.target.set(0, 0, 1);
     else this.target.set(1, 0, 0);
-    if (wide.dot(this.target) < 0) this.target.negate();
-    wide.lerp(this.target, Math.min(1, dt * (hands ? 40 : 12)));
+    if (p.held && !hands) this.thumbWay(seat, p);
+    else if (wide.dot(this.target) < 0) this.target.negate();
+    wide.lerp(this.target, Math.min(1, dt * (hands ? 40 : 20)));
     this.up.set(-p.dir.x, -p.dir.y, -p.dir.z);
     wide.addScaledVector(this.up, -wide.dot(this.up));
     if (wide.lengthSq() < 1e-4) wide.set(this.up.y, -this.up.x, 0);
@@ -487,6 +494,32 @@ export class PaddleSystem extends createSystem({}) {
     this.basis.makeBasis(wide, this.up, this.face);
     mesh.quaternion.setFromRotationMatrix(this.basis);
     mesh.position.set(p.grip.x, p.grip.y, p.grip.z);
+  }
+
+  /**
+   * Points `target` along the T-grip the way a scripted top hand's thumb
+   * goes, so its knuckles point away from its shoulder. The blade then turns
+   * between strokes the way that wrist can, not a half turn the other way.
+   * With the shaft nearly level the blade is in the air, so the hand alone
+   * decides.
+   */
+  private thumbWay(seat: Seat, p: PaddleState): void {
+    const { target, up, face } = this;
+    const top = this.hands[seat].top;
+    const m = top === 'left' ? -1 : 1;
+    // The T is the same either way round, so a change of hands turns nothing.
+    if (this.thumbOf[seat] !== top) this.wide[seat].negate();
+    this.thumbOf[seat] = top;
+    restingShoulder(seat, game.sim.crew[seat].lean, m, this.shoulder);
+    up.set(p.dir.x, p.dir.y, p.dir.z);
+    if (up.y > LEVEL) {
+      face.set(p.grip.x, p.grip.y, p.grip.z).sub(this.shoulder);
+      face.addScaledVector(up, -face.dot(up));
+      if (face.lengthSq() > 1e-3) target.crossVectors(face.normalize(), up).multiplyScalar(m);
+      return;
+    }
+    face.crossVectors(target, up).multiplyScalar(-m);
+    if (awayFrom(face, p.grip, this.shoulder) < 0) target.negate();
   }
 
   /** The controllers hum with the water's push on the blade, and knock as it goes in. */
@@ -523,8 +556,10 @@ export class PaddleSystem extends createSystem({}) {
       closeHands(out, side > 0, side < 0);
       return;
     }
-    const swing = chore ? 0 : arm.kind === 'rest' ? 0.02 : 0.09 * Math.cos(arm.phase * Math.PI * 2);
-    setPose(h, lean, SEAT_EYE - lean * lean * 0.5 - Math.abs(swing) * 0.15, z - 0.03 - swing, -0.12 - swing * 0.8, -look);
+    // Forward to reach for a stroke and back with the pull; a back stroke is the other way round.
+    const sway = arm.kind === 'forward' ? 0.09 : arm.kind === 'back' ? -0.09 : 0.02;
+    const swing = chore ? 0 : arm.kind === 'rest' ? 0.02 : sway * Math.cos(arm.phase * Math.PI * 2);
+    setPose(h, lean, SEAT_EYE - lean * lean * 0.5 - Math.abs(swing) * 0.15, z - HEAD_AHEAD - swing, -0.12 - swing * 0.8, -look);
     if (chore === 'bail') {
       // Down for a scoop, up and over the side.
       const k = (t / 1.25) % 1;
@@ -546,7 +581,10 @@ export class PaddleSystem extends createSystem({}) {
       const pull = 0.05 * Math.sin(t * 6);
       setPose(out.left, side * 0.5 - 0.09, 0.55 + pull, reach, GLOVE_PITCH, 0);
       setPose(out.right, side * 0.5 + 0.09, 0.55 + pull, reach, GLOVE_PITCH, 0);
-      h.px += side * 0.12;
+      // Bent towards them, or the arms wouldn't reach.
+      h.px += side * 0.22;
+      h.py -= 0.14;
+      h.pz += Math.sign(to - z) * 0.3;
       out.holds = HoldKind.Mate | (HoldKind.Mate << 4);
       closeHands(out, true, true);
       return;
@@ -556,28 +594,46 @@ export class PaddleSystem extends createSystem({}) {
     const r = topLeft ? arm.low : arm.top;
     setPose(out.left, l.x, l.y, l.z, GLOVE_PITCH, 0);
     setPose(out.right, r.x, r.y, r.z, GLOVE_PITCH, 0);
-    this.palmOnGrip(topLeft ? out.left : out.right, topLeft ? 'left' : 'right', seat, h);
+    this.gripTop(topLeft ? out.left : out.right, topLeft ? 'left' : 'right', seat);
+    this.gripShaft(topLeft ? out.right : out.left, topLeft ? 'right' : 'left', seat, h);
     out.holds = topLeft ? HoldKind.PaddleTop | (HoldKind.PaddleLow << 4) : HoldKind.PaddleLow | (HoldKind.PaddleTop << 4);
     closeHands(out, true, true);
   }
 
   /**
-   * Turns a scripted top hand so its palm sits over the T-grip, fingers
-   * pointing away from the body: the crewmate's page works out how the blade
-   * is turned from this, as it does for a real hand.
+   * Turns a scripted top hand so its palm sits over the T-grip with the
+   * knuckles pointing away from the shoulder: the crewmate's page works out
+   * how the blade is turned from this, as it does for a real hand.
    */
-  private palmOnGrip(p: PoseSample, side: Side, seat: Seat, head: PoseSample): void {
+  private gripTop(p: PoseSample, side: Side, seat: Seat): void {
     const { dir } = paddling.drawn[seat];
-    const m = side === 'left' ? -1 : 1;
-    const { face, up, target, palmGoal } = this;
-    palmGoal.set(dir.x, dir.y, dir.z);
+    const { face, up, target } = this;
+    up.set(dir.x, dir.y, dir.z);
     target.copy(this.wide[seat]);
-    target.addScaledVector(palmGoal, -target.dot(palmGoal));
+    target.addScaledVector(up, -target.dot(up));
     if (target.lengthSq() < 1e-4) return;
     target.normalize();
-    face.crossVectors(palmGoal, target);
-    if (face.x * (p.px - head.px) + face.y * (p.py - head.py) + face.z * (p.pz - head.pz) < 0) face.negate();
-    target.crossVectors(face, palmGoal).multiplyScalar(m);
+    face.crossVectors(target, up).multiplyScalar(side === 'left' ? 1 : -1);
+    this.turnFist(p, side);
+  }
+
+  /** Turns a scripted lower hand round the shaft, thumb towards the T-grip, with the knuckles pointing away from its shoulder. */
+  private gripShaft(p: PoseSample, side: Side, seat: Seat, head: PoseSample): void {
+    const { dir } = paddling.drawn[seat];
+    const { face, target, shoulder } = this;
+    shoulderAt(head.px, head.py, head.pz, seat, side === 'left' ? -1 : 1, shoulder);
+    target.set(-dir.x, -dir.y, -dir.z);
+    face.set(p.px, p.py, p.pz).sub(shoulder);
+    face.addScaledVector(target, -face.dot(target));
+    if (face.lengthSq() < 1e-4) return;
+    face.normalize();
+    this.turnFist(p, side);
+  }
+
+  /** Turns a hand so its thumb end points along `target` and its knuckles along `face`, which are square to each other. */
+  private turnFist(p: PoseSample, side: Side): void {
+    const m = side === 'left' ? -1 : 1;
+    const { face, up, target } = this;
     // From the fist's own axes to those.
     this.fistBasis.makeBasis(
       up.set(FIST_AXIS[0] * m, FIST_AXIS[1], FIST_AXIS[2]).normalize(),
@@ -591,6 +647,11 @@ export class PaddleSystem extends createSystem({}) {
     p.qz = this.quat.z;
     p.qw = this.quat.w;
   }
+}
+
+/** How far along `way` it is from one point to another, m. */
+function awayFrom(way: Vec3, to: Vec3, from: Vec3): number {
+  return way.x * (to.x - from.x) + way.y * (to.y - from.y) + way.z * (to.z - from.z);
 }
 
 function newInfo(): PaddlePacket {

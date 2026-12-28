@@ -56,6 +56,8 @@ You choose the way; the computer paddler shapes its strokes to take her there. W
 
 **Computer aims** in the menu picks **Where I look** (the default) or **By thumbstick** (looks never count; also `?mate=stick`). Looking is the default because both hands are busy and it is what people do anyway. The thumbstick is there for when you want to study a rock without going to it. Sitting in the stern you can see the computer paddler turn its head to where it is aiming.
 
+**Its hands.** `StrokeArm` in `src/sim/stroke-script.ts` moves the blade and works out both hands from it. The hands stay where that paddler's arms can put them: the top one within 59 cm of its shoulder, ahead of it and no higher than the helmet, and the lower one slides along the shaft when its usual place is too far. Between strokes the blade swings out wide and the top hand drops in front of the chest, as a real paddler's does. To change sides the blade goes out ahead and round, never close past the body. Each hand is turned so its knuckles point away from its own shoulder, with the top palm on the T-grip. The body's measurements are in `src/sim/body.ts`, shared with the drawn paddler.
+
 The practice crewmate goes by where the player looks too, but not by their thumbsticks, which aren't sent.
 
 ## On a flat page
@@ -64,7 +66,7 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 
 ## Checks
 
-`test/paddle-turn.test.ts` checks the blade turns with the hands, and the headset test turns the top hand and watches the blade. `test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
+`test/paddle-turn.test.ts` checks the blade turns with the hands, and the headset test turns the top hand and watches the blade. `test/stroke-reach.test.ts` checks scripted hands stay within an arm's reach through every stroke and change of sides. `test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
 
 ## Headset check
 
