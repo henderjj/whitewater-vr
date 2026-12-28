@@ -5,7 +5,7 @@ description: Use when adding or changing a gameplay feature, control, prop, mode
 
 # Building a feature in this co-op VR game
 
-This repository is a two-player co-op VR game that runs in the browser, built on IWSDK (see `AGENTS.md` for how IWSDK projects differ from plain Vite, and the IWSDK skills it names for models, scenes, UI and physics). It targets 90 Hz on Meta Quest 3 and PC VR through Meta Horizon Link from the same URL. The rules below were learnt building Patchwork Airship VR, the game this template came from, and Track & Barrel VR, a two-crew tank game built from it over two months of headset play-tests; each one cost at least one headset round trip or a red CI run to find. Follow them unless the person asks otherwise, and say when you depart from one.
+This repository is Whitewater, a two-player co-op canoe game in VR that runs in the browser, built on IWSDK (see `AGENTS.md` for how IWSDK projects differ from plain Vite, and the IWSDK skills it names for models, scenes, UI and physics). It targets 90 Hz on Meta Quest 3 and PC VR through Meta Horizon Link from the same URL. The rules below were learnt building Patchwork Airship VR and Track & Barrel VR, a two-crew tank game, over two months of headset play-tests; each one cost at least one headset round trip or a red CI run to find. Follow them unless the person asks otherwise, and say when you depart from one.
 
 Explain VR terms in plain language when they first come up: XR (an immersive session), IWER (IWSDK's browser XR emulator, which the tests drive), ECS (entity-component system), and grip versus target-ray poses.
 
@@ -14,12 +14,12 @@ Explain VR terms in plain language when they first come up: XR (an immersive ses
 One feature is one pull request against `main` (never stacked on another PR branch), built in this order:
 
 1. **Design note** in `docs/<feature>.md`: what the players experience, the numbers (sizes, speeds, timings), how both players share it, what one player can do alone, what the host decides, and what goes over the network. Put any real design choice to the person with a recommendation, and carry on with the recommended one while they decide. For anything the person will judge by eye (a level's layout, a model, a menu), show pictures of two or three options before building one: rebuilding a layout after the person sees it costs far more than a picture. Where it copies something real, look up the real numbers (heights, layouts, how a control works) rather than guess them.
-2. **Engine-free logic** in `src/sim/<feature>.ts`: plain TypeScript with no IWSDK, DOM or renderer imports, so it is unit-tested in `test/<feature>.test.ts` and could move to a server. Shared dimensions go in `src/sim/play-area.ts` (or a sibling) so the model, the systems, the bot and the tests use one set of numbers.
+2. **Engine-free logic** in `src/sim/<feature>.ts`: plain TypeScript with no IWSDK, DOM or renderer imports, so it is unit-tested in `test/<feature>.test.ts` and could move to a server. Shared dimensions go in `src/sim/canoe.ts` (or a sibling) so the model, the systems, the bot and the tests use one set of numbers.
 3. **Model** in `src/scene-assets/<feature>.scene-asset.ts` (low-poly, vertex-coloured, merged with `mergeParts` into as few meshes as possible, deterministic) and registered in `test/z-fighting.test.ts` in the same PR, in every pose it is drawn in.
 4. **System** in `src/systems/<feature>-system.ts`, registered in `src/index.ts` in the right order (comments there say why each system is where it is). Systems that hold a hand set `handUse[side]` while they do and clear it on letting go.
 5. **Network** messages for anything both players must agree on (see below).
 6. **Practice shortcut** in the game menu's Practice section (`public/ui/menu.uikitml`, `src/systems/game-menu-system.ts`) that jumps straight to the situation a headset check needs, so the person never plays five minutes to test one thing.
-7. **Practice crewmate** (`src/systems/crew-bot-system.ts`, sums in `src/sim/crew-bot.ts`): teach the bot its half of any two-player job, so one person can test it with the bot's page on a PC. It plays through the same scripted hands the tests use.
+7. **Computer paddler** (`ComputerPaddler` in `src/sim/paddler-ai.ts`): teach it its half of any two-player job. It fills the empty seat in solo play and is also the practice crewmate (`?bot=1`), so one person can test everything. It works the same paddle and blade as a player's hands.
 8. **Test hook** `window.__<feature>` (state, actions, any sign text), then a step in `scripts/xr-smoke-test.mjs` and, for anything shared, a check in `scripts/net-test.mjs` (clean link and 150 ms RTT). Once the XR test passes 15 minutes on CI, split it into parts that run on separate runners at once (Track & Barrel VR's `XR_PART=1` to `6`), and put each new step in the shortest part.
 9. **Headset check** at the end of the design note: a short numbered list naming the Practice shortcut, what to do, and what should happen. The person runs it after the deploy (with the cache cleared: Ctrl+Shift+R).
 10. **Records**: update the running record of progress and plans (`docs/progress.md`; start it if there is none) and, if the project keeps them, project memory and the roadmap card.
@@ -28,13 +28,13 @@ One feature is one pull request against `main` (never stacked on another PR bran
 
 Design for 50 ms round trip and stay playable at 150 ms with 20 ms jitter and 1% loss. Test that with `?netlag=60&netjitter=20&netloss=0.01`; Chrome's DevTools throttling doesn't touch WebRTC.
 
-- **The host is the authority.** The player who started the crew runs the simulation; the guest runs the same code as a replica and only shows what the host sends. Playing solo, the page is the host (`netLink.isHost` is true when not connected). See `src/systems/game-system.ts` for the pattern: the host scores, sends the score as an event, and a guest's Restart asks the host.
+- **The host is the authority.** The player who started the crew runs the simulation; the guest runs the same code as a replica and only shows what the host sends. Playing solo, the page is the host (`netLink.isHost` is true when not connected). See `src/systems/run-system.ts` for the pattern: `lead` runs the canoe and rules on the host, `follow` predicts and eases on the guest, and a guest's request goes through `askRun`.
 - **Two channels.** Things that change every frame (a shared control's angle, a vehicle's pose, the guest's hands on a control) go as small binary packets on the unreliable channel at about 45 Hz: add a `PacketType` in `src/net/pose-codec.ts` with `encode`/`decode` functions packed by hand with `DataView`, and a round-trip unit test. Things that happen once (grabbed, scored, delivered, a setting the host decides) go as reliable events: `netLink.sendEvent({ t: 'name', ... })` and `netLink.events.set('name', handler)`, removed in `cleanupFuncs`.
 - **Keep packets backward compatible.** When a packet grows, decode the old length too, so a page still on the previous build works.
 - **Shared controls** (something both players can hold at once): each client sends its own hands' contribution, the host combines them and broadcasts the result, and each client draws its own hand on the control at once while blending the control towards the host's state.
-- **Loose objects** follow `src/net/ownership.ts` and `ThrowablesSystem`: the holder owns it; a thrower keeps simulating until the catcher grabs it, so catches work at 150 ms.
+- **Loose objects** (none yet): let the holder own it and a thrower keep simulating until the catcher grabs it, so catches work at 150 ms. The template repository has that code.
 - **Shared clock.** Use `netLink.toLocal()` and the clock sync for anything timed together (a beat both must hear, a countdown), never each page's own clock.
-- **A moving vehicle**: keep the vehicle still at the origin and move the world by its inverse pose, so the deck, the crewmate and loose objects stay smooth relative to each other, and send everything aboard in deck-local coordinates.
+- **A moving vehicle**: keep the vehicle still at the origin and move the world by its inverse pose, as RiverViewSystem does, so the hull and the crewmate stay smooth relative to each other, and send everything aboard in canoe space.
 - **Presence.** `crewPresence.paused` is true while the crewmate stepped away, went quiet or is reconnecting. Freeze the host's simulation while it is true; the sign saying why is already drawn.
 - **Hands on controls.** Add a `HoldKind` (`src/systems/hand-lock.ts`, up to 15) per handle, register its resolver in the owning system, and map its `handUse` name in `holdKindOf` (`src/systems/net-system.ts`), so both players see the hand closed on the handle (grip locking).
 - **Numbers that must not clash.** When several features are built at once (in parallel threads or branches), hand out their `PacketType` and `HoldKind` numbers in the plan, before anyone starts, and list the shared files every feature edits (`src/index.ts`, `pose-codec.ts`, the menu, the test scripts) so each merges `main` before it merges itself.
@@ -53,7 +53,6 @@ Performance (90 Hz on Quest 3 is 11.1 ms a frame):
 | Draw calls | 100 | 150 |
 | Triangles | 300k | 500k |
 | Real-time lights | 1 directional + ambient | 1 directional + 1 point |
-| Awake dynamic physics bodies | 30 | 60 |
 | Allocations in `update()` | 0 | 0 |
 
 - Allocate in `init()` or as class fields; treat any allocation in `update()` as a bug. Use `signal.peek()` in `update()`. `npm run lint` catches what is written in `update()` itself, not what the functions it calls allocate. The garbage a Quest drops frames over (a 25 to 50 ms collection now and then) came in Track & Barrel VR from: `Math.hypot` (it boxes its arguments: use `Math.sqrt` of the sum), calls too big to inline that take or return numbers in a hot loop, destructuring in hot loops, and emptying an array with `length = 0` then pushing (keep a count in a fixed array). Measure a simulation's garbage in Node (bundle `src/sim` with esbuild, run with `--trace-gc-nvp`): a headless browser at 10 frames a second shows a tenth of what 90 Hz makes.
@@ -81,8 +80,8 @@ Bodies, hands and comfort:
 - The player's own body: hands only, no arms. Pose the gloves from trigger, grip and touch sensors (`src/sim/hand-pose.ts`); lock them onto handles while gripped; let go when the real hand strays 25 cm from the handle. The crewmate can be drawn whole: in Track & Barrel VR a flat low-poly crewman made in code, its arms reaching into its gloves, read better than floating hands and better than a textured human model. Hang a seated crewmate's body from the seat, not the head, or it comes apart and stretches as they lean.
 - WebXR grip space has its origin at the fist with −Z along the handle towards the thumb: align a held thing to the model's own fist axis (`FIST_AXIS`), not the controller's.
 - Read grip state from `grip` in `src/systems/grip-system.ts`, not the gamepad, so controllers and tracked hands (fist or pinch) both work.
-- Put every control between knee and chest height and check it is reachable seated (eyes raised to 1.45 m); add it to `test/body-height.test.ts`.
-- Keep the player inside the walkable area by limiting where their head can go, not where the play space's origin is, so a step in the real room can't carry them through a wall or off an edge. In the template this is `DeckWalkSystem`, with its bounds taken from `src/sim/play-area.ts`; change the bounds there when the area changes.
+- The player sits with their eyes 1.0 m above the canoe floor. Put everything they use between hip and chest height, within arm's reach of the seat.
+- Keep the player inside the walkable area by limiting where their head can go, not where the play space's origin is, so a step in the real room can't carry them through a wall or off an edge. Here the player is seated and nothing walks.
 - Never move the view by itself because of where the head is. Track & Barrel VR put a player back in their seat when they leaned too far, and the view jumped there and back as they leaned. When a head goes where it shouldn't (into a wall, out of a seat), fade the whole view to black with a sign saying how to get back, and move the player only when they ask (a menu button) or recentre the headset (the reference space's `reset` event). Fade the view, don't push the head.
 - Whenever the game moves the player somewhere new (a seat swap, a respawn, a new level), close any open panel or move it with them: a menu left behind at the old place kept its ray and left the trigger dead.
 - Never judge an object's speed from its drawn position over one frame: after a slow frame several physics steps land at once. Read the physics body's velocity, and move held objects to the hand each frame.
@@ -111,8 +110,10 @@ PC VR over Link and Air Link: Chrome or Edge only, Meta Horizon Link as the acti
 Read `docs/testing.md` first. While developing:
 
 1. Always `npm run typecheck` (type errors can stop systems initialising without a console error), `npm run lint`, `npm run format` and `npm test`.
-2. Then the browser test that covers the change: `npm run test:xr` for one player's hands, controls, physics and flow; `npm run build && npm run test:net` for anything shared, narrowed with `ONLY_THROW=1` (or `=lag`), `ONLY_BOT=1` or `ONLY_LIFECYCLE=1`.
+2. Then the browser test that covers the change: `npm run test:xr` for one player's hands, controls, physics and flow; `npm run build && npm run test:net` for anything shared, narrowed with `ONLY_RIVER=1` (or `=lag`), `ONLY_BOT=1` or `ONLY_LIFECYCLE=1`.
 3. Both browser tests before marking a PR ready.
+
+A change to the rivers, the canoe or the paddles must keep `test/run.test.ts` green: scripted crews run every river at every level in both canoes.
 
 Habits that kept CI green:
 

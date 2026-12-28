@@ -11,7 +11,7 @@ import { coplanarOverlaps, describeOverlaps, trianglesOf } from './support/copla
 /**
  * Z-fighting: two differently coloured faces facing the same way, in (nearly)
  * the same plane and overlapping, flicker through each other in the headset
- * as the head moves (in the game this template came from, a crate's edges,
+ * as the head moves (in earlier games, a crate's edges,
  * a hatch's edges and a jetty's root all did). Keep faces like that at least this
  * far apart: 3 mm in and around the canoe (seen from 0.3 to 3 m), 8 mm out in
  * the world (seen from 5 m and further). Docs: docs/testing.md#z-fighting.

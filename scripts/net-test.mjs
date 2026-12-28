@@ -13,16 +13,12 @@
  * - when the host leaves, the other player becomes host and can be rejoined;
  * - voice (spike S5): Chromium's fake microphone (a periodic beep) reaches the
  *   crewmate, muting silences it, and the loopback route starts;
- * - throwing and catching (spike S7): the two players throw a block back
- *   and forth across the deck; catches that look caught on the catcher's
- *   side stay caught, and the thrower sees the block in the catcher's hand,
- *   on a clean link and at 150 ms RTT;
- * - host authority: a block either player throws through the hoop scores
- *   once, on the host, and both see the score; the guest's Restart restarts
- *   both;
+ * - one canoe for two: either player's strokes move it, both see it in the
+ *   same place, and rescues, bailing, bags, capsizes, restarts and seat
+ *   swaps reach both, on a clean link, after a rejoin and at 150 ms RTT;
  * - the crew lifecycle (spike S10): stepping away, going quiet and a broken
  *   connection;
- * - the practice crewmate catches the player's throws and throws them back.
+ * - the practice crewmate paddles along, hauls the player in and bails.
  *
  * Add a check for each feature that two players share (see the building
  * skill in .claude/skills/): what the guest does reaches the host, and both
@@ -37,7 +33,11 @@ import { chromium } from 'playwright';
 const PREVIEW_PORT = 4173;
 // The IWSDK Vite plugin serves HTTPS with a local development certificate.
 const BASE = `https://localhost:${PREVIEW_PORT}/`;
-const QUIET = 'blocks=1&hud=0';
+const QUIET = 'hud=0&river=willow&tips=0';
+
+/** How far apart the two players' canoes may be at the same moment, m and degrees, and how far the guest's may jump in a frame, m. */
+const LOCAL = { median: 0.1, worst: 0.35, turn: 5, jump: 0.12 };
+const LAGGED = { median: 0.15, worst: 0.5, turn: 8, jump: 0.15 };
 
 const results = [];
 function check(name, pass, detail) {
@@ -99,8 +99,7 @@ async function openPlayer(browser, query, initScript) {
   const errors = [];
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
-    if (process.env.ONLY_THROW && /^\[Throw/.test(m.text())) console.log(`    ${query.slice(0, 18)} ${m.text()}`);
-    if (/^\[(Net|Game|Throw|Bot)\]/.test(m.text())) console.log(`    ${m.text()}`);
+    if (/^\[(Net|Run|Bot)\]/.test(m.text())) console.log(`    ${m.text()}`);
   });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${BASE}?${QUIET}&${query}`);
@@ -278,168 +277,6 @@ function peakVoiceLevel(page, ms) {
   );
 }
 
-const throwLoop = ([mine, other, seed, first, durationMs]) => {
-  let rnd = seed;
-  const random = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
-  const jitter = (p, r) => p.map((v) => v + (random() * 2 - 1) * r);
-  const T = window.__throw;
-  const N = window.__net;
-  const me = N.session.isHost ? 0 : 1;
-  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  const FLIGHT = 0.5,
-    SWING_MS = 250,
-    WINDUP_MS = 300;
-  const endAt = performance.now() + durationMs;
-  const s = {
-    phase: 'ready',
-    since: performance.now(),
-    hand: jitter(mine, 0.1),
-    squeeze: false,
-    from: null,
-    start: null,
-    v: null,
-    throws: 0,
-    catches: 0,
-    kept: 0,
-    lost: 0,
-    misses: 0,
-    pickups: 0,
-    remoteHeldSince: 0,
-    maxHeldError: 0,
-    heldChecks: 0,
-    released: false,
-    done: false,
-  };
-  window.__throwScript = s;
-  T.stats.maxHandoverOffset = 0;
-  T.stats.handoverOffsets.length = 0;
-  const set = (phase) => {
-    s.phase = phase;
-    s.since = performance.now();
-  };
-  T.setTestHand('right', (now) => {
-    const t = now - s.since;
-    let p = s.hand;
-    let squeeze = s.squeeze;
-    if (s.phase === 'windup') {
-      const k = Math.min(1, t / WINDUP_MS);
-      p = s.from.map((v, i) => v + (s.start[i] - v) * k);
-      squeeze = true;
-    } else if (s.phase === 'swing') {
-      const k = t / 1000; // keeps moving through the release, as a real arm does
-      p = s.start.map((v, i) => v + s.v[i] * k);
-      squeeze = t < SWING_MS;
-      // The hand lets go here, in the frame the game reads it. Only then may
-      // the script move on: if its own frame callback ran first and put the
-      // hand back at rest, the game would see the hand stop dead at the
-      // release and throw at two-thirds speed.
-      if (!squeeze) s.released = true;
-    }
-    return { x: p[0], y: p[1], z: p[2], squeeze };
-  });
-  if (first) {
-    T.place(0, ...s.hand);
-    s.squeeze = true;
-  }
-  const tick = () => {
-    const now = performance.now();
-    const o = T.objects()[0];
-    const held = o.heldBy === 'right';
-    const t = now - s.since;
-    if (s.phase === 'ready') {
-      if (held) {
-        set('holding');
-      } else if (o.remote && o.speed > 1.5 && !o.remoteHeld && dist(o.pos, s.hand) < 0.6) {
-        s.squeeze = true;
-        set('catching');
-      } else if (o.owner === me && !o.remote && o.speed < 0.2 && t > 1500 && now < endAt) {
-        // It fell: pick it up again.
-        s.pickups++;
-        T.place(0, ...s.hand);
-        s.squeeze = true;
-      }
-    } else if (s.phase === 'catching') {
-      if (held) {
-        s.catches++;
-        s.pendingCatch = true;
-        set('holding');
-      } else if (t > 700) {
-        s.misses++;
-        s.squeeze = false;
-        set('ready');
-      }
-    } else if (s.phase === 'holding') {
-      if (!held) {
-        // The host had it first: the hand let go.
-        if (s.pendingCatch) s.lost++;
-        s.pendingCatch = false;
-        s.squeeze = false;
-        set('ready');
-      } else {
-        if (s.pendingCatch && t > 400) {
-          s.pendingCatch = false;
-          if (!o.pending && o.owner === me) s.kept++;
-          else s.lost++;
-        }
-        if (t > 600 && now < endAt) {
-          const target = jitter(other, 0.08);
-          s.v = [0, 1, 2].map((i) => (target[i] - mine[i]) / FLIGHT + (i === 1 ? 0.5 * 9.81 * FLIGHT : 0));
-          s.start = mine.map((v, i) => v - (s.v[i] * SWING_MS) / 1000);
-          s.from = s.hand.slice();
-          set('windup');
-        }
-      }
-    } else if (s.phase === 'windup') {
-      if (t > WINDUP_MS) set('swing');
-    } else if (s.phase === 'swing') {
-      if (s.released) {
-        s.released = false;
-        s.throws++;
-        s.squeeze = false;
-        s.hand = jitter(mine, 0.1);
-        set('ready');
-      }
-    }
-    // Thrower's view: once the crewmate has held the block for half a
-    // second, it should be drawn in their drawn hand.
-    if (o.remote && o.remoteHeld) {
-      if (!s.remoteHeldSince) s.remoteHeldSince = now;
-      const r = N.remotePose();
-      if (r && now - s.remoteHeldSince > 500) {
-        s.heldChecks++;
-        const err = dist(o.pos, [r.right.px, r.right.py, r.right.pz]);
-        if (err > s.maxHeldError) {
-          s.maxHeldError = err;
-          s.worstHeld = {
-            block: o.pos.map((v) => +v.toFixed(2)),
-            hand: [r.right.px, r.right.py, r.right.pz].map((v) => +v.toFixed(2)),
-            heldMs: Math.round(now - s.remoteHeldSince),
-            phase: s.phase,
-            epoch: o.epoch,
-          };
-        }
-      }
-    } else {
-      s.remoteHeldSince = 0;
-    }
-    if (now < endAt + 1500) requestAnimationFrame(tick);
-    else {
-      T.setTestHand('right', null);
-      s.done = true;
-    }
-  };
-  requestAnimationFrame(tick);
-};
-
-/**
- * The two players throw block 0 back and forth with scripted right hands:
- * the host stands at the near end (right), the guest by the table (left),
- * about 2.3 m apart. Each throw aims within 8 cm of
- * the other player's catch spot with a 0.5 s flight; each catcher holds
- * its hand within 10 cm of its spot and squeezes when the block, as drawn on
- * its own screen, comes within 60 cm, like a person reacting to what they
- * see. A block that falls is picked up again by its owner.
- */
 /**
  * Wait until pose packets flow both ways. A freshly loaded page connects
  * before its first frames, so on a slow runner it can be seconds before it
@@ -451,137 +288,217 @@ async function waitForPoses(pages, count = 30) {
   await waitFor('pose packets both ways', async () => (await received()).every((n, i) => n - start[i] >= count), 20000);
 }
 
-async function throwAndCatch(host, guest, seconds) {
-  const HOST_SPOT = [0.6, 1.2, 1.4];
-  const GUEST_SPOT = [-0.6, 1.3, -0.6];
-  await host.page.evaluate(throwLoop, [HOST_SPOT, GUEST_SPOT, 12345, true, seconds * 1000]);
-  await guest.page.evaluate(throwLoop, [GUEST_SPOT, HOST_SPOT, 54321, false, seconds * 1000]);
-  await waitFor(
-    'the throwing to finish',
-    async () => (await Promise.all([host, guest].map((p) => p.page.evaluate(() => window.__throwScript.done)))).every(Boolean),
-    (seconds + 15) * 1000,
-  );
-  const read = (p) =>
-    p.page.evaluate(() => {
-      // The script's own working state, left out of the report.
-      const omit = ['done', 'phase', 'since', 'hand', 'squeeze', 'from', 'start', 'v', 'pendingCatch', 'remoteHeldSince', 'released'];
-      const rest = Object.fromEntries(Object.entries(window.__throwScript).filter(([key]) => !omit.includes(key)));
-      return {
-        ...rest,
-        handoverOffset: window.__throw.stats.maxHandoverOffset,
-        handoverOffsets: window.__throw.stats.handoverOffsets.slice(),
-        refused: window.__throw.stats.refused,
-      };
-    });
-  return { host: await read(host), guest: await read(guest) };
-}
+/** The canoe and the run as `page` has them. */
+const run = (page) => page.evaluate(() => window.__run.state());
+const both = (pages) => Promise.all(pages.map((p) => run(p.page)));
 
-/** Checks for one throwAndCatch run. */
-function checkThrows(label, r, maxSlide) {
-  const catches = r.host.catches + r.guest.catches;
-  const kept = r.host.kept + r.guest.kept;
-  const throws = r.host.throws + r.guest.throws;
-  const detail = `${throws} throws, ${catches} caught (host ${r.host.catches}, guest ${r.guest.catches}), ${kept} kept, ${r.host.misses + r.guest.misses} missed, ${r.host.pickups + r.guest.pickups} picked up off the deck`;
-  check(`Throws are caught (${label})`, throws >= 6 && catches >= 0.6 * throws && r.host.catches > 0 && r.guest.catches > 0, detail);
-  check(`Catches that look caught stay caught (${label})`, catches > 0 && kept >= 0.9 * catches, detail);
-  const heldError = Math.max(r.host.maxHeldError, r.guest.maxHeldError);
-  check(
-    `The thrower sees the block in the catcher's hand (${label})`,
-    r.host.heldChecks > 0 && r.guest.heldChecks > 0 && heldError < 0.15,
-    `largest gap ${(heldError * 100).toFixed(1)} cm`,
-  );
-  // When the catch reaches the thrower, their view of the block slides from
-  // its own flight to the catcher's hand; it should be a nudge, not a jump.
-  // Judged on the median hand-over: the worst one depends mostly on the frame
-  // rate of the cloud's software-rendered pages (15-30 fps), which sets how
-  // far a block moves between the catcher's catch checks.
-  const slides = [...r.host.handoverOffsets, ...r.guest.handoverOffsets].sort((a, b) => a - b);
-  const median = slides.length ? slides[slides.length >> 1] : Number.POSITIVE_INFINITY;
-  const worst = slides.length ? slides[slides.length - 1] : Number.NaN;
-  check(
-    `The hand-over looks smooth to the thrower (${label})`,
-    median < maxSlide,
-    `median slide ${(median * 100).toFixed(0)} cm (limit ${(maxSlide * 100).toFixed(0)} cm), worst ${(worst * 100).toFixed(0)} cm over ${slides.length} hand-overs`,
-  );
+/** Paddle `page`'s own seat by script (null stops). */
+const stroke = (page, kind, side = 'right', lean = 0) => page.evaluate((a) => window.__paddle.stroke(...a), [kind, side, lean]);
+
+/**
+ * Both pages write down where their canoe is, by the wall clock, for
+ * `seconds`; returns how far apart the two were at the same moments (m and
+ * degrees), and the largest step the guest's canoe took beyond its own
+ * speed (m), which a player would see as a jump.
+ */
+async function compareCanoes(host, guest, seconds) {
+  const record = (page) =>
+    page.evaluate(
+      (ms) =>
+        new Promise((resolve) => {
+          const out = [];
+          const end = performance.now() + ms;
+          const tick = () => {
+            const { sim } = window.__run.game;
+            out.push([performance.timeOrigin + performance.now(), sim.x, sim.z, sim.heading, sim.speed]);
+            if (performance.now() < end) requestAnimationFrame(tick);
+            else resolve(out);
+          };
+          tick();
+        }),
+      seconds * 1000,
+    );
+  const [h, g] = await Promise.all([record(host.page), record(guest.page)]);
+  const gaps = [];
+  let turn = 0;
+  let j = 0;
+  for (const [t, x, z, heading] of g) {
+    while (j + 1 < h.length && h[j + 1][0] < t) j++;
+    if (j + 1 >= h.length || h[j][0] > t) continue;
+    const k = (t - h[j][0]) / (h[j + 1][0] - h[j][0]);
+    const at = (i) => h[j][i] + (h[j + 1][i] - h[j][i]) * k;
+    gaps.push(Math.hypot(at(1) - x, at(2) - z));
+    turn = Math.max(turn, (Math.abs(at(3) - heading) * 180) / Math.PI);
+  }
+  let jump = 0;
+  for (let i = 1; i < g.length; i++) {
+    const moved = Math.hypot(g[i][1] - g[i - 1][1], g[i][2] - g[i - 1][2]);
+    jump = Math.max(jump, moved - Math.max(g[i][4], g[i - 1][4]) * ((g[i][0] - g[i - 1][0]) / 1000));
+  }
+  gaps.sort((a, b) => a - b);
+  return { frames: gaps.length, median: gaps[gaps.length >> 1] ?? Infinity, worst: gaps.at(-1) ?? Infinity, turn, jump };
 }
 
 /**
- * Host authority: the guest throws block 0 through the hoop (a scripted
- * hand), the host counts the point and both boards show it; then the host
- * throws one, and the guest's menu Restart puts both back to nought.
+ * One canoe for two: both paddles push it, both players see it in the same
+ * place, and what one does (a restart, a rescue, a bag, a seat) reaches the
+ * other. The host decides (docs/networking.md).
  */
-/** Where block 0 lies, as the host (the authority) sees it. */
-const blockPos = () => window.__throw.objects()[0].pos;
-
-const throwThroughHoop = (p) => {
-  const T = window.__throw;
-  // Mirrors HOOP in src/sim/play-area.ts.
-  const hoop = [0, 2.0, -2.6];
-  const swing = 0.15,
-    flight = 0.35,
-    total = swing + flight,
-    g = 9.81;
-  const v = [(hoop[0] - p[0]) / total, (hoop[1] - p[1] + 0.5 * g * flight * flight) / total, (hoop[2] - p[2]) / total];
-  let t0 = 0;
-  T.setTestHand('right', (now) => {
-    if (!t0) t0 = now;
-    const t = (now - t0) / 1000;
-    if (t > 2) return null;
-    if (t < 0.3) return { x: p[0], y: p[1], z: p[2], squeeze: t > 0.1 };
-    const s = Math.min(t - 0.3, 0.3);
-    return { x: p[0] + v[0] * s, y: p[1] + v[1] * s, z: p[2] + v[2] * s, squeeze: t - 0.3 < swing };
-  });
-  setTimeout(() => T.setTestHand('right', null), 2500);
-};
-
-async function scoreChecks(host, guest) {
-  const scores = () => Promise.all([host, guest].map((p) => p.page.evaluate(() => window.__game.score)));
-  const [h0] = await scores();
-  // Both put their blocks back on the table; the guest's hand takes block 0 from there.
-  await Promise.all([host, guest].map((p) => p.page.evaluate(() => window.__game.resetBlocks())));
-  await guest.page.waitForTimeout(1500);
-  await guest.page.evaluate(throwThroughHoop, await host.page.evaluate(blockPos));
-  const guestPoint = await waitFor(
-    "the guest's point",
+async function riverChecks(host, guest, label, allowed) {
+  const pages = [host, guest];
+  // Poses set by the checks before would hide the paddlers' own.
+  await Promise.all(pages.map((p) => p.page.evaluate(() => window.__net.setTestPose(null))));
+  const gen = (await run(host.page)).gen;
+  await guest.page.evaluate(() => window.__run.ask('restart'));
+  const fresh = await waitFor(
+    'a new run on both pages',
     async () => {
-      const s = await scores();
-      return s[0] === h0 + 1 && s[1] === h0 + 1 ? s : null;
+      const s = await both(pages);
+      return s.every((r) => r.gen !== gen) && s[0].gen === s[1].gen && s.every((r) => r.phase === 'ready' && r.moored && r.darkness < 0.05)
+        ? s
+        : null;
+    },
+    15000,
+  ).catch(() => both(pages));
+  check(
+    `The guest's Restart puts both players at the start of the same run, in different seats (${label})`,
+    fresh[0].gen === fresh[1].gen &&
+      fresh[0].seat !== fresh[1].seat &&
+      fresh[0].config.river === fresh[1].config.river &&
+      fresh.every((r) => r.moored),
+    `${fresh[0].config.river}: host ${fresh[0].seat}, guest ${fresh[1].seat}, runs ${fresh[0].gen} and ${fresh[1].gen}`,
+  );
+
+  // The guest alone pushes off: it has to reach the host's canoe to count.
+  await stroke(guest.page, 'forward', 'left');
+  const off = await waitFor("the guest's strokes to move the canoe", async () => {
+    const s = await both(pages);
+    return s.every((r) => !r.moored && r.speed > 0.3) ? s : null;
+  }).catch(() => both(pages));
+  check(
+    `The guest's strokes push the shared canoe off (${label})`,
+    off.every((r) => !r.moored && r.speed > 0.3),
+    `host ${off[0].speed.toFixed(2)} m/s, guest ${off[1].speed.toFixed(2)} m/s`,
+  );
+  await stroke(host.page, 'forward', 'right');
+  await host.page.waitForTimeout(2000);
+  const sync = await compareCanoes(host, guest, 5);
+  const now = await both(pages);
+  check(
+    `Both players see the canoe in the same place, without jumps (${label})`,
+    sync.frames > 15 && sync.median < allowed.median && sync.worst < allowed.worst && sync.turn < allowed.turn && sync.jump < allowed.jump,
+    `apart by ${(sync.median * 100).toFixed(1)} cm (worst ${(sync.worst * 100).toFixed(1)}), ${sync.turn.toFixed(1)}°, biggest jump ${(sync.jump * 100).toFixed(1)} cm, over ${sync.frames} frames at ${now[0].speed.toFixed(1)} m/s`,
+  );
+  // Each sees the other's paddle in their hands.
+  const paddles = await Promise.all(pages.map((p, i) => p.page.evaluate((seat) => window.__paddle.paddle(seat), now[1 - i].seat)));
+  check(
+    `Each player sees the other's paddle at work (${label})`,
+    paddles.every((p) => p.held),
+    JSON.stringify(paddles.map((p) => p.held)),
+  );
+  await Promise.all(pages.map((p) => stroke(p.page, null)));
+
+  // The host falls in; the guest pulls them out.
+  await host.page.evaluate(() => window.__run.ask('fall'));
+  const inWater = await waitFor(
+    'the host in the water, on both pages',
+    async () => {
+      const s = await both(pages);
+      return s.every((r) => r.overboard === now[0].seat) ? s : null;
     },
     8000,
   ).catch(() => null);
-  check(
-    'A block the guest throws through the hoop scores once, on the host, and both see it',
-    guestPoint !== null,
-    `scores ${JSON.stringify(guestPoint ?? (await scores()))} from ${h0}`,
+  await guest.page.evaluate(() => window.__paddle.chore('haul'));
+  const pulled = await waitFor('the host pulled in', async () => (await both(pages)).every((r) => r.overboard === null), 8000).catch(
+    () => false,
   );
-  // The block ended with the guest, who threw it: the host's hand takes it back from where it lies.
-  await host.page.waitForTimeout(2500);
-  const lying = await host.page.evaluate(blockPos);
-  await host.page.evaluate(throwThroughHoop, lying);
-  const hostPoint = await waitFor(
-    "the host's point",
+  await guest.page.evaluate(() => window.__paddle.chore(''));
+  check(
+    `A player who falls in is pulled out by their crewmate (${label})`,
+    inWater !== null && pulled,
+    `fell ${inWater !== null}, pulled in ${pulled}`,
+  );
+
+  // Bailing by the guest lowers the water both have aboard.
+  await host.page.evaluate(() => window.__run.ask('fill'));
+  await waitFor('water aboard', async () => (await both(pages)).every((r) => r.water > 60), 8000).catch(() => null);
+  await guest.page.evaluate(() => window.__paddle.chore('bail'));
+  const bailed = await waitFor('the water to go down', async () => (await both(pages)).every((r) => r.water < 65), 15000).catch(
+    () => false,
+  );
+  await guest.page.evaluate(() => window.__paddle.chore(''));
+  check(
+    `The guest bails the canoe for both (${label})`,
+    bailed,
+    `host ${(await run(host.page)).water.toFixed(0)}, guest ${(await run(guest.page)).water.toFixed(0)} litres`,
+  );
+
+  // A bag the guest takes counts for both.
+  await guest.page.evaluate(() => window.__run.ask('pack', 0));
+  const bag = await waitFor('the bag aboard', async () => (await both(pages)).every((r) => r.packs[0] === 1), 5000).catch(() => false);
+  check(`A bag the guest picks up is aboard for both (${label})`, bag);
+
+  // A capsize takes both under and back to the same eddy.
+  await guest.page.evaluate(() => window.__run.ask('capsize'));
+  const under = await waitFor('the dark on both pages', async () => (await both(pages)).every((r) => r.darkness > 0.9), 8000).catch(
+    () => false,
+  );
+  const up = await waitFor(
+    'both upright again',
     async () => {
-      const s = await scores();
-      return s[0] === h0 + 2 && s[1] === h0 + 2 ? s : null;
+      const s = await both(pages);
+      return s.every((r) => r.phase === 'running' && r.darkness < 0.05) ? s : null;
+    },
+    15000,
+  ).catch(() => both(pages));
+  const gap = Math.hypot(up[0].x - up[1].x, up[0].z - up[1].z);
+  check(
+    `A capsize goes dark for both, and both come up in the same place (${label})`,
+    under && up.every((r) => r.phase === 'running' && r.capsizes === up[0].capsizes) && gap < 0.5,
+    `${gap.toFixed(2)} m apart, ${up[0].capsizes} and ${up[1].capsizes} capsizes`,
+  );
+}
+
+/** Changing seats needs both to want it, and comfort mode either. */
+async function wishChecks(host, guest) {
+  const pages = [host, guest];
+  const was = await both(pages);
+  await guest.page.evaluate((seat) => window.__run.wish({ seat }), was[0].seat);
+  await host.page.waitForTimeout(1000);
+  const one = await both(pages);
+  await host.page.evaluate((seat) => window.__run.wish({ seat }), was[1].seat);
+  const swapped = await waitFor(
+    'the swap',
+    async () => {
+      const s = await both(pages);
+      return s[0].seat === was[1].seat && s[1].seat === was[0].seat ? s : null;
     },
     8000,
-  ).catch(() => null);
+  ).catch(() => both(pages));
   check(
-    'A block the host throws through the hoop scores, and the guest sees it',
-    hostPoint !== null,
-    `scores ${JSON.stringify(hostPoint ?? (await scores()))}`,
+    'The paddlers swap seats once both want to, and not before',
+    one[0].seat === was[0].seat && one[1].seat === was[1].seat && swapped[0].seat === was[1].seat && swapped[1].seat === was[0].seat,
+    `host ${was[0].seat}, still ${one[0].seat} with one asking, then ${swapped[0].seat}`,
   );
-  await host.page.waitForTimeout(2500);
-  await guest.page.evaluate(() => window.__gameMenu.click('menu-restart'));
-  const restarted = await waitFor(
-    'the restart',
+  await guest.page.evaluate(() => window.__run.wish({ comfort: true }));
+  const gentle = await waitFor(
+    'the gentle river',
     async () => {
-      const s = await scores();
-      return s[0] === 0 && s[1] === 0 ? s : null;
+      const s = await both(pages);
+      return s.every((r) => r.config.comfort) ? s : null;
     },
-    5000,
+    10000,
   ).catch(() => null);
-  check("The guest's Restart restarts the game for both", restarted !== null, `scores ${JSON.stringify(restarted ?? (await scores()))}`);
+  await guest.page.evaluate(() => window.__run.wish({ comfort: false }));
+  const back = await waitFor(
+    'the usual river',
+    async () => {
+      const s = await both(pages);
+      return s.every((r) => !r.config.comfort && r.darkness < 0.05) ? s : null;
+    },
+    10000,
+  ).catch(() => null);
+  check('A gentle river needs only one of them to ask', gentle !== null && back !== null);
 }
 
 async function lobbyChecks(browser, host, guest) {
@@ -729,7 +646,7 @@ async function lobbyChecks(browser, host, guest) {
       lit90Before: before,
       lit72: m.selected('row-hz-0'),
       hz: window.__settings.hz,
-      stored: localStorage.getItem('coop-vr.settings'),
+      stored: localStorage.getItem('whitewater.settings'),
     };
   });
   check(
@@ -737,34 +654,13 @@ async function lobbyChecks(browser, host, guest) {
     hz.label === 'Frame rate (Hz)' && hz.lit90Before && hz.lit72 && hz.hz === 72 && hz.stored === 'hz=72',
     JSON.stringify(hz),
   );
-  const height = await solo.page.evaluate(() => {
-    const m = window.__gameMenu;
-    m.click('height-up');
-    m.click('height-up');
-    m.click('height-down');
-    const result = {
-      shown: m.text('height-value'),
-      height: window.__body.state.choice.height,
-      ownLit: m.selected('height-own'),
-      stored: localStorage.getItem('coop-vr.settings'),
-    };
-    m.click('height-own');
-    result.backToOwn = window.__body.state.choice.height === 0 && m.selected('height-own');
-    m.toggle(false);
-    return result;
-  });
-  // Not in VR, the player's own height isn't measured: steps go from 1.75 m.
-  check(
-    "The game menu steps the character height 5 cm at a time, keeps it, and goes back to the player's own",
-    height.shown === '1.80 m' && height.height === 1.8 && !height.ownLit && height.stored === 'hz=72&height=1.8' && height.backToOwn,
-    JSON.stringify(height),
-  );
+  await solo.page.evaluate(() => window.__gameMenu.toggle(false));
 
-  // The start-up settings on the page's panel: turning shadows on saves the
+  // The start-up settings on the page's panel: taking the voice's position away saves the
   // choice in the browser and reloads the page with it.
   await solo.page.evaluate(() => {
     document.getElementById('settings-menu').open = true;
-    document.getElementById('setting-shadows').value = '1';
+    document.getElementById('setting-voice').value = 'plain';
   });
   await Promise.all([
     solo.page.waitForNavigation({ waitUntil: 'load' }),
@@ -772,16 +668,16 @@ async function lobbyChecks(browser, host, guest) {
   ]);
   await waitFor('the game to reload', async () => (await state(solo.page).catch(() => 'loading')) !== 'loading', 60000);
   const saved = await solo.page.evaluate(() => ({
-    shadows: window.__settings.shadows,
+    voice: window.__settings.voice,
     hz: window.__settings.hz,
     url: location.search,
-    stored: localStorage.getItem('coop-vr.settings'),
-    shown: document.getElementById('setting-shadows').value,
+    stored: localStorage.getItem('whitewater.settings'),
+    shown: document.getElementById('setting-voice').value,
   }));
   check(
     "The start-up settings save a choice and reload the game with it, keeping the game menu's",
-    saved.shadows === true && saved.shown === '1' && saved.hz === 72 && !saved.url.includes('shadows') && saved.url.includes('name=Di'),
-    `shadows ${saved.shadows ? 'on' : 'off'} (menu shows ${saved.shown}), ${saved.hz} Hz, URL ${saved.url}, saved ${saved.stored}`,
+    saved.voice === 'plain' && saved.shown === 'plain' && saved.hz === 72 && !saved.url.includes('voice') && saved.url.includes('name=Di'),
+    `voice ${saved.voice} (menu shows ${saved.shown}), ${saved.hz} Hz, URL ${saved.url}, saved ${saved.stored}`,
   );
   await solo.context.close();
 }
@@ -892,56 +788,38 @@ async function lifecycleChecks(host, guest) {
 
 /**
  * The practice crewmate: one scripted player (the host) and a page set to
- * play as the bot. The player rings the bell, cranks alone, hauls alone and
- * throws to the bot; the bot should make each of those two-player things work.
-
-/**
- * The practice crewmate: one scripted player (the host) and a page set to
- * play as the bot. The player throws to the bot, which catches and throws
- * back. Add a check here for each two-player job the bot learns.
+ * play as the bot, which paddles with the player, hauls them in and bails.
+ * Add a check here for each two-player job the bot learns.
  */
 async function botChecks(browser) {
   const me = await openPlayer(browser, 'room=BOTS&name=Fay');
   await waitFor('Fay waiting in the lobby', async () => (await state(me.page)) === 'waiting');
   const bot = await openPlayer(browser, 'room=BOTS&bot=1');
   await waitFor('the bot to join', async () => (await state(me.page)) === 'connected' && (await state(bot.page)) === 'connected');
-
-  // The player stands at the near end of the deck, facing the table.
-  const HEAD = [0, 1.6, 0.9];
-  await me.page.evaluate(
-    (head) =>
-      window.__net.setTestPose({
-        head: { px: head[0], py: head[1], pz: head[2], qx: 0, qy: 0, qz: 0, qw: 1 },
-        left: { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
-        right: { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
-        flags: 0,
-      }),
-    HEAD,
+  await waitForPoses([me, bot]);
+  await stroke(me.page, 'forward', 'right');
+  const together = await waitFor(
+    'the bot to paddle too',
+    async () => {
+      const s = await run(me.page);
+      const seat = s.seat === 'bow' ? 'stern' : 'bow';
+      const b = await me.page.evaluate((k) => window.__paddle.blade(k), seat);
+      return s.speed > 0.8 && b.strokes > 2 ? { speed: s.speed, strokes: b.strokes } : null;
+    },
+    20000,
+  ).catch(() => null);
+  check('Practice crewmate: paddles along with the player', together !== null, JSON.stringify(together));
+  await stroke(me.page, null);
+  await me.page.evaluate(() => window.__run.ask('fall'));
+  await waitFor('the player in the water', async () => (await run(me.page)).overboard !== null, 5000).catch(() => null);
+  const from = Date.now();
+  const saved = await waitFor('the bot to haul the player in', async () => (await run(me.page)).overboard === null, 11000).catch(
+    () => false,
   );
-
-  // Throwing: the player throws to the bot's hand; the bot catches and throws back to the player's chest.
-  await me.page.waitForTimeout(2000);
-  const botHand = await me.page.evaluate(() => {
-    const r = window.__net.remotePose();
-    return r ? [r.right.px, r.right.py, r.right.pz] : null;
-  });
-  const botHead = await bot.page.evaluate(() => window.__bot.head);
-  const dx = botHead[0] - HEAD[0];
-  const dz = botHead[2] - HEAD[2];
-  const flat = Math.hypot(dx, dz);
-  const chest = [HEAD[0] + (dx / flat) * 0.3, HEAD[1] - 0.45, HEAD[2] + (dz / flat) * 0.3];
-  await me.page.evaluate(throwLoop, [chest, botHand ?? [0.45, 1.2, 0.05], 777, true, 20000]);
-  await waitFor('the throwing to finish', () => me.page.evaluate(() => window.__throwScript.done), 35000);
-  const thrown = await me.page.evaluate(() => {
-    const { throws, catches, misses, pickups } = window.__throwScript;
-    return { throws, catches, misses, pickups };
-  });
-  const botStats = await bot.page.evaluate(() => ({ ...window.__bot.stats }));
-  check(
-    'Practice crewmate: catches throws and throws them back to the player',
-    thrown.throws >= 2 && botStats.catches >= thrown.throws - 1 && botStats.throws >= 2 && thrown.catches >= botStats.throws - 1,
-    `player threw ${thrown.throws} and caught ${thrown.catches} back (${thrown.misses} missed, ${thrown.pickups} picked up); bot caught ${botStats.catches} and threw ${botStats.throws}`,
-  );
+  check('Practice crewmate: hauls the player back in', saved, `${((Date.now() - from) / 1000).toFixed(1)} s`);
+  await me.page.evaluate(() => window.__run.ask('fill'));
+  const dry = await waitFor('the bot to bail', async () => (await run(me.page)).water < 30, 40000).catch(() => false);
+  check('Practice crewmate: bails', dry, `${(await run(me.page)).water.toFixed(0)} litres left`);
 
   const errors = [...me.errors, ...bot.errors].filter((m) => !m.includes('net::ERR_') && !m.includes('Failed to load resource'));
   await me.context.close();
@@ -999,8 +877,8 @@ async function main() {
       return;
     }
     const room = 'TEST';
-    // ONLY_THROW=lag runs the quick throwing loop at about 150 ms RTT.
-    const quickLag = process.env.ONLY_THROW === 'lag' ? '&netlag=60&netjitter=20&netloss=0.01' : '';
+    // ONLY_RIVER=lag runs the shared canoe's checks alone at about 150 ms RTT, ONLY_RIVER=1 on a clean link.
+    const quickLag = process.env.ONLY_RIVER === 'lag' ? '&netlag=60&netjitter=20&netloss=0.01' : '';
     const a = await openPlayer(browser, `room=${room}&name=Ann${quickLag}`);
     await waitFor('Ann waiting in the lobby', async () => (await state(a.page)) === 'waiting');
     const b = await openPlayer(browser, `room=${room}&name=Bo${quickLag}`);
@@ -1037,11 +915,10 @@ async function main() {
       await lifecycleChecks(a, b);
       return;
     }
-    if (process.env.ONLY_THROW) {
-      // Quick loop for tuning spike S7: just the throwing.
-      const r = await throwAndCatch(a, b, 10);
-      console.log(JSON.stringify(r, null, 1));
-      checkThrows('only', r, quickLag ? 0.25 : 0.12);
+    if (process.env.ONLY_RIVER) {
+      await waitForPoses([a, b]);
+      await riverChecks(a, b, 'only', quickLag ? LAGGED : LOCAL);
+      if (!quickLag) await wishChecks(a, b);
       return;
     }
 
@@ -1120,7 +997,7 @@ async function main() {
       `left ${JSON.stringify(fingers.left)}, right ${JSON.stringify(fingers.right)}, drawn index bend ${fingers.index?.toFixed(2)}, middle ${fingers.middle?.toFixed(2)} rad`,
     );
     const visible = await b.page.evaluate(() =>
-      ['Crew 2 Head', 'Crew 2 Torso', 'Crew 2 Legs', 'Crew 2 Left Hand', 'Crew 2 Right Hand'].every(
+      ['Crew 2 Head', 'Crew 2 Torso', 'Crew 2 Left Hand', 'Crew 2 Right Hand'].every(
         (name) => window.__debug.world.scene.getObjectByName(name)?.visible,
       ),
     );
@@ -1188,7 +1065,8 @@ async function main() {
       crews ? `Ann sees "${crews[0].browser} on ${crews[0].os}, mic ${crews[0].mic}"` : '',
     );
 
-    await scoreChecks(a, b);
+    await riverChecks(a, b, 'local network', LOCAL);
+    await wishChecks(a, b);
     await lobbyChecks(browser, a, b);
 
     const motion = await measureMotion(a, b, 3);
@@ -1222,13 +1100,9 @@ async function main() {
     check('A player can rejoin', true);
     await waitForPoses([a2, b]);
 
-    const throwsLocal = await throwAndCatch(b, a2, 14);
-    report.throwsLocal = throwsLocal;
-    checkThrows('local network', throwsLocal, 0.12);
-    await scoreChecks(b, a2);
+    await riverChecks(b, a2, 'after rejoining', LOCAL);
     await lifecycleChecks(b, a2);
     await a2.context.close();
-    await b.context.close();
     await b.context.close();
 
     // The plan's worst playable case: about 150 ms RTT (60 ms each way plus
@@ -1261,9 +1135,7 @@ async function main() {
     const loopActive = await e.page.evaluate(() => window.__net.voice.loopbackActive);
     check('Voice through the loopback route', loopActive && loopVoice > 0.01, `loopback ${loopActive}, peak level ${loopVoice.toFixed(3)}`);
 
-    const throwsLagged = await throwAndCatch(d, e, 14);
-    report.throwsLagged = throwsLagged;
-    checkThrows('150 ms RTT', throwsLagged, 0.25);
+    await riverChecks(d, e, '150 ms RTT', LAGGED);
 
     await d.context.close();
     await e.context.close();

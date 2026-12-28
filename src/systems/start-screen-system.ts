@@ -26,7 +26,7 @@ interface StartScreenDebug {
   click(id: string): boolean;
   text(id: string): string | undefined;
   shown(id: string): boolean;
-  /** Where the screen stands in VR, deck space. */
+  /** Where the screen stands in VR, canoe space. */
   position(): number[];
 }
 
@@ -42,7 +42,7 @@ export const startScreen = {
  * - Which river to run first.
  * - Play solo, with the computer paddler in the other seat.
  * - Solo with the practice crewmate: starts a crew and says how to bring the
- *   practice crewmate (a bot page on a PC, src/systems/crew-bot-system.ts)
+ *   practice crewmate (a bot page on a PC, `?bot=1`, src/systems/paddle-system.ts)
  *   into it.
  * - Start a crew: makes a four-letter code to give a friend.
  * - Join a crew: a keypad for the friend's code (letters on a keyboard type

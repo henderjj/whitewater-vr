@@ -8,8 +8,8 @@
 | `npm run lint`, `npm run format:check` | oxlint with type-aware rules and the house rules, and oxfmt's formatting ([below](#lint-and-format)) | seconds |
 | `npm test` | Unit tests in `test/` (Vitest): simulation, networking, perf stats, and the geometry check for faces that flicker ([below](#z-fighting)); no browser | seconds |
 | `npm run build` | The production build | 15 s |
-| `npm run test:xr` | `scripts/xr-smoke-test.mjs`: one emulated Quest 3 in the IWSDK dev runtime, driven through the IWSDK CLI (kept loaded in a worker thread with one open browser connection, `scripts/iwsdk-worker.mjs`; `IWSDK_SPAWN=1` starts a process per call as before): start screen and menu, posed hands, walking, body height, frame rate, blocks, the hoop and Restart, tracked hands, PC VR without the frame-rate API | about 2 min |
-| `npm run test:net` | `scripts/net-test.mjs`: two Playwright browsers against `vite preview` and the local lobby: connection, poses and fingers, voice and muting, throws and catches, the host's score and the guest's Restart, the start screen, menu and start-up settings, presence, reconnects, 150 ms lag, the practice crewmate (run `npm run build` first) | about 3 min, the longest job |
+| `npm run test:xr` | `scripts/xr-smoke-test.mjs`: one emulated Quest 3 in the IWSDK dev runtime, driven through the IWSDK CLI (kept loaded in a worker thread with one open browser connection, `scripts/iwsdk-worker.mjs`; `IWSDK_SPAWN=1` starts a process per call as before): start screen and menu, posed hands, sitting down, taking the paddle, paddling off, bailing, a pin, a fall, a capsize, the result and Start again, tracked hands, PC VR without the frame-rate API | about 2 min |
+| `npm run test:net` | `scripts/net-test.mjs`: two Playwright browsers against `vite preview` and the local lobby: connection, poses and fingers, voice and muting, one canoe moved by both, rescues, bags, capsizes, restarts and seat swaps, the start screen, menu and start-up settings, presence, reconnects, 150 ms lag, the practice crewmate (run `npm run build` first) | about 3 min, the longest job |
 | `npm run test:budget` | `scripts/perf-budget.mjs`: the built game (`vite preview`) in fixed scenes, its draw calls, triangles, shader programs, geometries, textures and scene objects counted against `test/perf-budget.json` ([below](#performance-budget)); run `npm run build` first | about 2 min |
 
 ## How CI runs them
@@ -32,7 +32,7 @@ The Chromium download for the browser tests is kept in the Actions cache, keyed 
 
 When you add something random (a gust, a breakdown, weather), give it a URL switch that turns it off and load the browser tests with it off, so it can't push their other checks about; their own checks for it then send one on purpose, the way a Practice button does.
 
-Each step in the browser tests drives the game through a `window.__<feature>` hook (`window.__throw`, `window.__game`, `window.__gameMenu`, `window.__bot` and so on) the way a player would, and waits for the state it checks rather than sleeping a fixed time: emulator frames take 15 to 45 ms and a ray click needs about half a second.
+Each step in the browser tests drives the game through a `window.__<feature>` hook (`window.__run`, `__paddle`, `__aboard`, `__seat`, `__view`, `__signs`, `__sound`, `__gameMenu`, `__net` and so on) the way a player would, and waits for the state it checks rather than sleeping a fixed time: emulator frames take 15 to 45 ms and a ray click needs about half a second.
 
 ## While developing
 
@@ -41,13 +41,13 @@ Run what covers the change, cheapest first, and leave the full run to CI:
 1. Always: `npm run typecheck`, `npm run lint`, `npm run format` and `npm test`. Add or update a unit test in `test/` for logic in `src/sim/` or `src/net/`; it runs in seconds.
 2. Then the browser test whose checks touch what changed:
    - one player's hands, controls, physics or a feature's flow: `npm run test:xr`;
-   - anything sent between players, the lobby or the practice crewmate: `npm run build && npm run test:net`, narrowed while iterating with `ONLY_THROW=1` (or `=lag`), `ONLY_BOT=1` or `ONLY_LIFECYCLE=1`;
+   - anything sent between players, the lobby or the practice crewmate: `npm run build && npm run test:net`, narrowed while iterating with `ONLY_RIVER=1` (or `=lag`), `ONLY_BOT=1` or `ONLY_LIFECYCLE=1`;
    - a change that only touches docs needs neither.
 3. Before marking a pull request ready, run both browser tests if the change could reach either; CI runs them anyway, but a red run costs a full cycle.
 
 ### A check must hold at any frame rate
 
-The browser tests' pages are drawn in software, and how fast depends on the machine: about six frames a second in a cloud container, and from five down to under one on GitHub's runners, changing from hour to hour (the network test's report gives it as `packetIntervalMs`: 160 ms on a good day, 390 ms on a bad one). A page sends a pose packet and looks at its connection once a frame, so everything a check sees happens in steps that long. These are from Track & Barrel VR, the two-crew game built from this template, whose network test grew to several hundred checks and failed on slow afternoons until each was fixed:
+The browser tests' pages are drawn in software, and how fast depends on the machine: about six frames a second in a cloud container, and from five down to under one on GitHub's runners, changing from hour to hour (the network test's report gives it as `packetIntervalMs`: 160 ms on a good day, 390 ms on a bad one). A page sends a pose packet and looks at its connection once a frame, so everything a check sees happens in steps that long. These are from Track & Barrel VR, another two-player game with the same tests, whose network test grew to several hundred checks and failed on slow afternoons until each was fixed:
 
 - **Wait for the thing, not for a time.** "Head and hand poses arrive intact" read the crewmate's pose 800 ms after sending it; at 390 ms a frame the sender's frame, the buffer's delay and the receiver's frame come to more. It now waits until the pose is drawn (`waitFor`) and then judges it as before.
 - **Give a wait the time a slow page needs.** A game clock moves on by no more than a frame's worth at a time (0.25 s), so a countdown of 8 s can take 30 s of the wall clock. The motion check samples until it has its 25 frames, for up to ten times its three seconds. A longer limit costs nothing when the thing is quick.
@@ -63,7 +63,7 @@ To see how a check fares on a slow machine, run the test on two cores (`taskset 
 
 ## Performance budget
 
-The headset has 11 to 14 ms a frame, and the runners can't time one: they draw in software, several times slower than a Quest and by a different amount each hour. So CI checks what a frame costs by counting instead. `npm run test:budget` (`scripts/perf-budget.mjs`) loads the built game in a 640 × 360 page in each scene listed in the script (`start`, the start screen over the play area; `play`, a solo game). Once the scene has run for 3 s it samples for 6 s and keeps each count's highest:
+The headset has 11 to 14 ms a frame, and the runners can't time one: they draw in software, several times slower than a Quest and by a different amount each hour. So CI checks what a frame costs by counting instead. `npm run test:budget` (`scripts/perf-budget.mjs`) loads the built game in a 640 × 360 page in each scene listed in the script (`start`, the start screen over the lake; `willow` and `thunder`, those rivers under way with both paddlers at work). Once the scene has run for 3 s it samples for 6 s and keeps each count's highest:
 
 - **drawCalls**, **triangles**: what the renderer drew in the main view (`renderer.info`, which counts the frame's last render);
 - **sceneTriangles**, **visibleMeshes**: every visible mesh's triangles and count, wherever the camera looks, so a model added behind the player still counts;
@@ -94,9 +94,9 @@ The house rules are an oxlint JS plugin in `scripts/lint/house-rules.mjs`, check
 
 ## Z-fighting
 
-Two faces of different colours that face the same way, lie in (nearly) the same plane and overlap flicker through each other in the headset as the head moves: the depth buffer can't tell which is in front. In the game this template came from, a crate's edges, a hatch's edges and a jetty's root all did, and an emulator screenshot rarely shows it. `test/z-fighting.test.ts` looks for such pairs in the built geometry (the helper is `test/support/coplanar.ts`): the play area (deck, rails, table, hoop and ground), each prop that moves about the deck (the blocks), and the crew's avatar parts. A failure lists each pair: how far apart, how much overlaps, where (in the mesh's own space) and which way it faces.
+Two faces of different colours that face the same way, lie in (nearly) the same plane and overlap flicker through each other in the headset as the head moves: the depth buffer can't tell which is in front. It happened often in earlier games, and an emulator screenshot rarely shows it. `test/z-fighting.test.ts` looks for such pairs in the built geometry (the helper is `test/support/coplanar.ts`): the canoe and what is in it, the gate poles, every river's banks, and the paddlers. A failure lists each pair: how far apart, how much overlaps, where (in the mesh's own space) and which way it faces.
 
-The rule it checks: keep faces like that at least 3 mm apart on and around the deck (seen from 0.3 to 3 m), and 8 mm in the world (seen from 5 m on). Make the trim stand proud (a batten 4 mm out from the planks, a band 4 mm out from the battens), end one part inside another rather than flush with its face, or give the two faces the same colour. Faces flat on the deck, facing down into it, are never seen and aren't counted.
+The rule it checks: keep faces like that at least 3 mm apart in and around the canoe (seen from 0.3 to 3 m), and 8 mm in the world (seen from 5 m on). Make the trim stand proud (a batten 4 mm out from the planks, a band 4 mm out from the battens), end one part inside another rather than flush with its face, or give the two faces the same colour.
 
 When you add a new model, add it to that test. The camera's near plane (`render.near` in `iwsdk.config.json`) is 5 cm: the depth buffer's precision goes with it, so don't lower it to fix clipping close to the face without rerunning the test with smaller gaps in mind.
 
