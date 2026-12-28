@@ -6,6 +6,8 @@ Two people move one canoe, and only their strokes move it. This note says how a 
 
 Squeeze both grips to take the paddle. The higher hand holds the T-grip and the lower one sets which way the shaft points. The paddle is one rigid stick 1.45 m long: if the real hands drift apart it keeps its length and the gloves stay on it. To change sides, lift it over the boat and raise the other hand (it must rise 10 cm above the first, so a wobble doesn't swap them). Letting go with both hands clips it to the right gunwale; one hand alone paddles at 40 % strength.
 
+**Turning the blade.** The top hand turns the paddle about its shaft, degree for degree, as a real T-grip does. The T lies square to both the shaft and the way the knuckles point. With the palm over the top that is simply along the fist, and it still works with the fist upright, which is how a controller is often held; the glove is then drawn palm down on the T with the knuckles the same way. When the knuckles point straight down the shaft the hand says nothing about the turn, so the blade stays as it was. One hand alone carries the whole paddle round with it, from however it lay when the other hand let go. Taking a stowed paddle with one hand takes the shaft if the fist is upright and the T-grip if it is flat. The turn is for the eye: the push still comes from how the blade moves, whatever way it faces. Code: `PaddleHands` in `src/sim/paddle.ts`, with the fist's axes in `src/sim/fist.ts`. The crewmate's page works it out from the same hand poses, so nothing more is sent; scripted paddlers put their palm on the T so theirs reads the same way.
+
 | Stroke | How | What it does |
 | --- | --- | --- |
 | Forward | Reach ahead, blade in, pull back past the hip | Forward, and turns away from the side it is on |
@@ -62,11 +64,12 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 
 ## Checks
 
-`test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
+`test/paddle-turn.test.ts` checks the blade turns with the hands, and the headset test turns the top hand and watches the blade. `test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
 
 ## Headset check
 
-1. Pick **Mirror Lake** and **Play solo**. Squeeze both grips: the paddle should come to your hands, the higher hand on the T-grip, and the gloves should look right on it.
+1. Pick **Mirror Lake** and **Play solo**. Squeeze both grips: the paddle should come to your hands, the higher hand on the T-grip, and the gloves should look right on it. The T should stick out either side of the top glove, in the blade's colour.
+   Twist the top hand: the T and the blade should turn with it. Let go with the lower hand and wave the paddle about: it should stay fixed in the hand.
 2. Take ten easy forward strokes on the right. You should move off with the computer paddler on the left, and going faster should not need hard pulls.
 3. Swap sides by lifting the paddle over the boat. It should follow without flipping.
 4. Turn both ways with draws and prys, then stop by holding the blade still. Aim: straight, turn and stop within five minutes of first trying.

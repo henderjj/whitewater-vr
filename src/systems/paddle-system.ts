@@ -4,9 +4,9 @@ import { decodePaddle, encodePaddle, PADDLE_PACKET_BYTES, type PaddlePacket } fr
 import { type AvatarPose, PacketType, type PoseSample } from '../net/pose-codec.js';
 import { createPaddleMesh } from '../scene-assets/canoe.scene-asset.js';
 import { SWIM_EYE, SWIM_OUT } from '../scene-assets/avatar.scene-asset.js';
-import { FIST_CENTRE } from '../scene-assets/hand.scene-asset.js';
 import { settings } from '../settings.js';
 import { SEAT_EYE, SEAT_Z, type Seat, SEATS } from '../sim/canoe.js';
+import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD } from '../sim/fist.js';
 import { frameDelta } from '../sim/frame-clock.js';
 import {
   createPaddle,
@@ -76,13 +76,17 @@ export class PaddleSystem extends createSystem({}) {
   private meshes!: Record<Seat, Mesh>;
   /** Which way each blade's wide edge lies. */
   private readonly wide: Record<Seat, Vector3> = { bow: new Vector3(1, 0, 0), stern: new Vector3(1, 0, 0) };
+  /** Whose real hands say how the blade is turned; null when it is stowed or worked by script. */
+  private readonly turned: Record<Seat, PaddleHands | null> = { bow: null, stern: null };
   private readonly fists = { left: new Vector3(), right: new Vector3() };
+  private readonly turns = { left: new Quaternion(), right: new Quaternion() };
   private readonly holding = { left: false, right: false };
   private readonly toggled = { left: false, right: false };
   private readonly remote = { paddle: createPaddle('stern'), info: newInfo(), at: Number.NEGATIVE_INFINITY, gap: 1000 / SEND_HZ };
   private readonly incoming = newInfo();
   private readonly drawHands = new PaddleHands();
   private readonly drawFists = { left: new Vector3(), right: new Vector3() };
+  private readonly drawTurns = { left: new Quaternion(), right: new Quaternion() };
   private readonly info = newInfo();
   private readonly buffer = new ArrayBuffer(PADDLE_PACKET_BYTES);
   private sinceSent = 0;
@@ -95,6 +99,8 @@ export class PaddleSystem extends createSystem({}) {
   private readonly face = new Vector3();
   private readonly gaze = new Vector3();
   private readonly basis = new Matrix4();
+  private readonly fistBasis = new Matrix4();
+  private readonly palmGoal = new Vector3();
   private received = 0;
   private localPose: AvatarPose | null = null;
 
@@ -103,11 +109,12 @@ export class PaddleSystem extends createSystem({}) {
     for (const seat of SEATS) this.world.createTransformEntity(this.meshes[seat]);
     netLink.handlers.set(PacketType.Paddle, (view) => this.onPacket(view));
     netLink.puppet = (out) => this.puppet(out);
-    lockResolvers.set(HoldKind.PaddleTop, (hand, point, axis) => {
+    lockResolvers.set(HoldKind.PaddleTop, (hand, point, axis, palm) => {
       const seat = this.nearest(hand);
       const p = paddling.drawn[seat];
       point.set(p.grip.x, p.grip.y, p.grip.z);
       axis.copy(this.wide[seat]);
+      palm.set(p.dir.x, p.dir.y, p.dir.z);
     });
     lockResolvers.set(HoldKind.PaddleLow, (hand, point, axis) => {
       const p = paddling.drawn[this.nearest(hand)];
@@ -149,6 +156,8 @@ export class PaddleSystem extends createSystem({}) {
         return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
+      /** Along the T-grip and across the blade, as drawn. */
+      wide: (seat: Seat) => this.wide[seat].toArray(),
       computer: () => ({
         kind: this.computers[crewSeat()].arm.kind,
         side: this.computers[crewSeat()].arm.side,
@@ -247,11 +256,14 @@ export class PaddleSystem extends createSystem({}) {
         space.updateWorldMatrix(true, false);
         space.matrixWorld.decompose(this.pos, this.quat, this.scale);
         fistOf(this.pos, this.quat, side, this.fists[side]);
+        this.turns[side].copy(this.quat);
       }
     }
     const { left, right } = this.holding;
     const hands = this.hands[seat];
-    hands.update(me.paddle, left ? this.fists.left : null, right ? this.fists.right : null, seat, dt);
+    const { fists, turns } = this;
+    hands.update(me.paddle, left ? fists.left : null, right ? fists.right : null, seat, dt, turns.left, turns.right);
+    this.turned[seat] = hands;
     for (const side of SIDES) {
       if (this.holding[side]) handUse[side] = hands.top === side ? 'paddle-top' : 'paddle-low';
       else if (handUse[side] === 'paddle-top' || handUse[side] === 'paddle-low') handUse[side] = null;
@@ -316,6 +328,7 @@ export class PaddleSystem extends createSystem({}) {
     const { top, low } = arm;
     const left = arm.topHand === 'left' ? top : low;
     const right = arm.topHand === 'left' ? low : top;
+    this.turned[seat] = null;
     this.hands[seat].top = arm.topHand;
     this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
     copyPaddle(paddle, paddling.drawn[seat]);
@@ -409,13 +422,16 @@ export class PaddleSystem extends createSystem({}) {
     if (left) this.fistOfPose(pose.left, 'left');
     if (right) this.fistOfPose(pose.right, 'right');
     this.drawHands.top = l === HoldKind.PaddleTop || rt === HoldKind.PaddleLow ? 'left' : 'right';
-    this.drawHands.update(drawn, left ? this.drawFists.left : null, right ? this.drawFists.right : null, seat, dt);
+    const { drawFists, drawTurns } = this;
+    this.drawHands.update(drawn, left ? drawFists.left : null, right ? drawFists.right : null, seat, dt, drawTurns.left, drawTurns.right);
+    this.turned[seat] = this.drawHands;
   }
 
   private fistOfPose(p: PoseSample, side: Side): void {
     this.pos.set(p.px, p.py, p.pz);
     this.quat.set(p.qx, p.qy, p.qz, p.qw);
     fistOf(this.pos, this.quat, side, this.drawFists[side]);
+    this.drawTurns[side].copy(this.quat);
   }
 
   private onPacket(view: DataView): void {
@@ -454,12 +470,14 @@ export class PaddleSystem extends createSystem({}) {
     const p = paddling.drawn[seat];
     const mesh = this.meshes[seat];
     const wide = this.wide[seat];
-    // The blade's face meets the water square: across the canoe for forward strokes, along it for draws, prys and rudders.
+    const hands = p.held ? this.turned[seat] : null;
+    // Turned by the top hand. By script, its face meets the water square: across the canoe for forward strokes, along it for draws, prys and rudders.
     if (!p.held) this.target.set(0, 1, 0);
+    else if (hands) this.target.set(hands.wide.x, hands.wide.y, hands.wide.z);
     else if (kind === 'draw' || kind === 'pry' || kind === 'rudder') this.target.set(0, 0, 1);
     else this.target.set(1, 0, 0);
     if (wide.dot(this.target) < 0) this.target.negate();
-    wide.lerp(this.target, Math.min(1, dt * 12));
+    wide.lerp(this.target, Math.min(1, dt * (hands ? 40 : 12)));
     this.up.set(-p.dir.x, -p.dir.y, -p.dir.z);
     wide.addScaledVector(this.up, -wide.dot(this.up));
     if (wide.lengthSq() < 1e-4) wide.set(this.up.y, -this.up.x, 0);
@@ -538,8 +556,40 @@ export class PaddleSystem extends createSystem({}) {
     const r = topLeft ? arm.low : arm.top;
     setPose(out.left, l.x, l.y, l.z, GLOVE_PITCH, 0);
     setPose(out.right, r.x, r.y, r.z, GLOVE_PITCH, 0);
+    this.palmOnGrip(topLeft ? out.left : out.right, topLeft ? 'left' : 'right', seat, h);
     out.holds = topLeft ? HoldKind.PaddleTop | (HoldKind.PaddleLow << 4) : HoldKind.PaddleLow | (HoldKind.PaddleTop << 4);
     closeHands(out, true, true);
+  }
+
+  /**
+   * Turns a scripted top hand so its palm sits over the T-grip, fingers
+   * pointing away from the body: the crewmate's page works out how the blade
+   * is turned from this, as it does for a real hand.
+   */
+  private palmOnGrip(p: PoseSample, side: Side, seat: Seat, head: PoseSample): void {
+    const { dir } = paddling.drawn[seat];
+    const m = side === 'left' ? -1 : 1;
+    const { face, up, target, palmGoal } = this;
+    palmGoal.set(dir.x, dir.y, dir.z);
+    target.copy(this.wide[seat]);
+    target.addScaledVector(palmGoal, -target.dot(palmGoal));
+    if (target.lengthSq() < 1e-4) return;
+    target.normalize();
+    face.crossVectors(palmGoal, target);
+    if (face.x * (p.px - head.px) + face.y * (p.py - head.py) + face.z * (p.pz - head.pz) < 0) face.negate();
+    target.crossVectors(face, palmGoal).multiplyScalar(m);
+    // From the fist's own axes to those.
+    this.fistBasis.makeBasis(
+      up.set(FIST_AXIS[0] * m, FIST_AXIS[1], FIST_AXIS[2]).normalize(),
+      this.pos.set(FIST_FORWARD[0] * m, FIST_FORWARD[1], FIST_FORWARD[2]).normalize(),
+      this.scale.crossVectors(up, this.pos),
+    );
+    this.basis.makeBasis(target, face, up.crossVectors(target, face)).multiply(this.fistBasis.transpose());
+    this.quat.setFromRotationMatrix(this.basis);
+    p.qx = this.quat.x;
+    p.qy = this.quat.y;
+    p.qz = this.quat.z;
+    p.qw = this.quat.w;
   }
 }
 

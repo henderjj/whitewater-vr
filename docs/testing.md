@@ -100,6 +100,9 @@ The rule it checks: keep faces like that at least 3 mm apart in and around the c
 
 When you add a new model, add it to that test. The camera's near plane (`render.near` in `iwsdk.config.json`) is 5 cm: the depth buffer's precision goes with it, so don't lower it to fix clipping close to the face without rerunning the test with smaller gaps in mind.
 
+## Inside-out and open models
+
+Models are drawn from the outside only. A piece whose triangles run the wrong way round shows its far inside wall instead of its front, which looks nearly right in a screenshot and plainly wrong in a headset, where each eye sees the wrong depth. An open end or a missing rim shows whatever is behind it. The first headset run found both: every tube made with `MeshWriter.log` (paddle shafts, gunwales, gate poles, driftwood) was inside out, and the bailer had no rim. `test/solid-models.test.ts` checks that pieces enclose a positive volume and, for things held in the hand, that every edge has a face on both sides (`test/support/solid.ts`). Add anything new that is held or seen from all round. `MeshWriter.loft` makes closed skins; give `log` its `caps` where an end shows.
 
 ## In a cloud container
 

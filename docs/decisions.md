@@ -26,6 +26,7 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Comfort mode if either player wants it, a seat swap only if both do | See [networking.md](networking.md#who-decides) |
 | Solo, the river stops while the menu is open; with a crewmate it doesn't | Nobody else is waiting on you when alone |
 | Forward strokes turn less and corrective strokes more than for real | A new pair otherwise zigzags |
+| The top hand turns the blade, but which way it faces doesn't change the push | A paddle that ignores the wrist looks wrong at once; making the angle count would punish people for how they hold a controller |
 | The waves' rhythm is sent by the host | Both canoes then rock together |
 | Tracked hands can hold the paddle, though controllers are what it is made for | It costs nothing, and lets a player without controllers look around |
 | Perf HUD off by default | It is for testing |
