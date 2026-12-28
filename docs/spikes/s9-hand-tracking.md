@@ -28,7 +28,7 @@ Status: built, unit-tested, and tested in the emulated headset with tracked hand
 
 ## Headset tests
 
-1. In the Quest Browser, open `https://henderjj.github.io/patchwork-airship-vr/` and enter XR. Put the controllers down; your hands appear after a moment.
+1. In the Quest Browser, open the airship game and enter XR. Put the controllers down; your hands appear after a moment.
 2. **Crank.** Make a fist around a crank handle and turn it for a while, including fast. Say whether it ever lets go by itself, and whether it lets go cleanly when you open your hand.
 3. **Line.** Haul the mooring line hand over hand with fists. Say whether each hand grabs and lets go when you expect.
 4. **Bricks.** Pick a brick out of the crate with a pinch, then with a fist. Throw a few. Say whether the throws go where you aim.

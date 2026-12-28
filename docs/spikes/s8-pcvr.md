@@ -1,6 +1,6 @@
 # Spike S8: PC VR through Meta Horizon Link
 
-Status: passed. On 2026-10-10 John (Quest Browser) played a crew game with a second player on an Oculus Rift (PC VR): voice worked with no echo and voice and movement latency were good, which is the plan's cross-play pass test. On 2026-10-11 John played in Chrome over Air Link on his PC and the game held 90 fps at 90 Hz, after Chrome's graphics acceleration was turned on (see "Solved" below). Wired Link, Edge and hand tracking over Link haven't been tried; they run the same code, so they are only worth checking if someone plays that way.
+Status: passed. On 2026-10-10 the owner (Quest Browser) played a crew game with a second player on an Oculus Rift (PC VR): voice worked with no echo and voice and movement latency were good, which is the plan's cross-play pass test. On 2026-10-11 the owner played in Chrome over Air Link on a PC and the game held 90 fps at 90 Hz, after Chrome's graphics acceleration was turned on (see "Solved" below). Wired Link, Edge and hand tracking over Link haven't been tried; they run the same code, so they are only worth checking if someone plays that way.
 
 ## What was built
 
@@ -39,7 +39,7 @@ Status: passed. On 2026-10-10 John (Quest Browser) played a crew game with a sec
 
 ### Tests
 
-1. **Solo on PC (wired Link).** Connect the Quest with a USB-C cable and accept **Enable Link** in the headset. From the Link home, open the desktop view, start Chrome on the PC, open `https://henderjj.github.io/patchwork-airship-vr/` and click **Enter XR**. Press **X** for the wrist HUD. Note its `me` line (for example `PC Chrome 141, ~90 Hz, no multiview`) and whether fps keeps up with the Hz. Pick up and throw a brick, turn the crank and haul the line. Press **Y** for the game menu, press **My mic** and check it says muted.
+1. **Solo on PC (wired Link).** Connect the Quest with a USB-C cable and accept **Enable Link** in the headset. From the Link home, open the desktop view, start Chrome on the PC, open the airship game and click **Enter XR**. Press **X** for the wrist HUD. Note its `me` line (for example `PC Chrome 141, ~90 Hz, no multiview`) and whether fps keeps up with the Hz. Pick up and throw a brick, turn the crank and haul the line. Press **Y** for the game menu, press **My mic** and check it says muted.
 2. **Hands on PC.** Put the controllers down and look at your hands. Say whether the hands appear, and whether `hands` shows on the HUD's `me` line.
 3. **Cross-play.** On the PC, add `?room=TEST` to the URL (any four letters). A second player in the Quest Browser opens the same URL with the same room code. Each HUD's `crew` line should show the other player's platform. Talk both ways, crank together and throw a brick to each other.
 4. **Air Link.** Repeat test 1 over Air Link (Quest **Settings → Link**, the PC wired to the router, the Quest on 5 GHz or 6 GHz Wi-Fi).
@@ -51,7 +51,7 @@ Pass (from the plan): a cross-play session between one Quest standalone player a
 
 ## If the game doesn't go into VR on PC (2026-10-08)
 
-John's first Air Link try (Meta Horizon Link set as the OpenXR runtime) didn't enter VR. The game asks the browser for a plain VR session with no required features, so a desktop browser over Link should accept it. Two things made a failure, or a slow start, look like nothing happening:
+The owner's first Air Link try (Meta Horizon Link set as the OpenXR runtime) didn't enter VR. The game asks the browser for a plain VR session with no required features, so a desktop browser over Link should accept it. Two things made a failure, or a slow start, look like nothing happening:
 
 - **Meta Horizon Link 207 makes Chrome wait about 55 seconds** before the session starts. Chrome runs its VR service in a sandbox, and Link 207's runtime retries a connection the sandbox blocks for about 11 seconds at a time before it gets through ([Meta's bug report](https://developers.meta.com/horizon/feedback/vr/investigations/1070515512504086/), opened September 2026, still under investigation). The session does start in the end. Edge has the same sandbox, so it probably waits too. Running Chrome with `--no-sandbox` avoids the wait but turns off a browser safety feature, so it isn't recommended.
 - **The game said nothing.** IWSDK only logs a refused request to the console, and while a request is pending further presses do nothing. The page also hid its Enter VR button when the browser reported no headset at load, for example when the page was opened before Link was running, and never looked again.
@@ -60,7 +60,7 @@ The crew panel now says what is happening under Enter VR (`src/vr-start.ts`, `sr
 
 ### Second try: still waiting after 90 s (2026-10-10)
 
-With the status line live, John's next try (Edge first; on 2026-10-08 he had tried Edge and Firefox) counted past 90 seconds and still didn't start, also after closing every browser window. A request that never settles, rather than one refused at once, fits two causes:
+With the status line live, the next try (Edge first; on 2026-10-08 it had been Edge and Firefox) counted past 90 seconds and still didn't start, also after closing every browser window. A request that never settles, rather than one refused at once, fits two causes:
 
 - **The browser's VR permission prompt.** Chrome and Edge have a per-site **Virtual reality** permission (Chrome help: [site settings](https://support.google.com/chrome/answer/114662)). On a PC the request shows as a bubble on the browser window on the monitor, which someone already wearing the headset can't see, and the session request waits until it is answered. A site that was set to "Never allow" would be refused at once instead, which the line would show as a reason.
 - **Meta's runtime holding the session.** Unknown Sources being off in the Link app, or the Link 207 sandbox bug above failing for good rather than after 55 s.
@@ -69,7 +69,7 @@ The line under Enter VR now tells a PC player from the first second to look at t
 
 ### Third try: the graphics context was lost (2026-10-10)
 
-In Chrome (before the permission hint was live) the browser asked for the VR permission, John allowed it, and the console showed what happened next:
+In Chrome (before the permission hint was live) the browser asked for the VR permission, it was allowed, and the console showed what happened next:
 
 ```
 [VR] Session granted after 83.2 s
@@ -91,7 +91,7 @@ The fix has three parts:
 
 ### Fourth try: still the old build, and a software renderer (2026-10-10 17:51)
 
-John's next log failed the same way (granted after 55.5 s, then the context was lost), but it came from the cached old bundle, before the fix deployed at 17:44; a hard reload (Ctrl+Shift+R) picks up the new one, which logs `[VR] Graphics ready for VR` soon after load. The same log's platform line names the GPU as `ANGLE (Microsoft, Microsoft Basic Render Driver ...)`: Chrome was drawing with Windows' software renderer, which is why the flat page ran at 40 to 50 fps and why starting VR had to move the context to the real graphics card (after the move the page ran at 134 fps). Worth fixing at the source: `chrome://gpu` shows whether Chrome is in software-only mode, Chrome's Settings → System → "Use graphics acceleration when available" must be on, and Windows Settings → System → Display → Graphics can set Chrome to High performance.
+The next log failed the same way (granted after 55.5 s, then the context was lost), but it came from the cached old bundle, before the fix deployed at 17:44; a hard reload (Ctrl+Shift+R) picks up the new one, which logs `[VR] Graphics ready for VR` soon after load. The same log's platform line names the GPU as `ANGLE (Microsoft, Microsoft Basic Render Driver ...)`: Chrome was drawing with Windows' software renderer, which is why the flat page ran at 40 to 50 fps and why starting VR had to move the context to the real graphics card (after the move the page ran at 134 fps). Worth fixing at the source: `chrome://gpu` shows whether Chrome is in software-only mode, Chrome's Settings → System → "Use graphics acceleration when available" must be on, and Windows Settings → System → Display → Graphics can set Chrome to High performance.
 
 ### Fifth try: the move still killed the session (2026-10-10 17:58)
 
@@ -101,15 +101,15 @@ The game now holds a granted session back from IWSDK until the graphics are read
 
 ### Solved: graphics acceleration was off (2026-10-10 18:03)
 
-John turned on Chrome's Settings → System → "Use graphics acceleration when available", and the game entered VR over Air Link. With acceleration off, Chrome drew with Windows' software renderer, so every VR start had to move the context to the real card, and the session died in that move. The steps below still apply to anyone else; the crew panel now names the setting when it sees a software renderer.
+Turning on Chrome's Settings → System → "Use graphics acceleration when available" let the game enter VR over Air Link. With acceleration off, Chrome drew with Windows' software renderer, so every VR start had to move the context to the real card, and the session died in that move. The steps below still apply to anyone else; the crew panel now names the setting when it sees a software renderer.
 
 ### Result: 90 fps over Air Link (2026-10-11)
 
-With acceleration on and PRs #44 and #47 live, John played in Chrome over Air Link and fps held at 90 at 90 Hz. Starting VR still takes about a minute through Link 207, after the browser's VR permission prompt on the PC screen; the crew panel says both.
+With acceleration on and PRs #44 and #47 live, the owner played in Chrome over Air Link and fps held at 90 at 90 Hz. Starting VR still takes about a minute through Link 207, after the browser's VR permission prompt on the PC screen; the crew panel says both.
 
 ### Result: cross-play with an Oculus Rift (2026-10-10)
 
-John, in the Quest Browser, played a crew game with a second player on an Oculus Rift through a PC browser. Voice had no echo, and voice and movement latency were good. They turned the crank together. This needed no platform-specific code beyond feature detection, so S8 passes. The design notes from that game (arms, player height, seated play, keeping in step on the crank and the rope) are design input for later features, not part of this spike.
+The owner, in the Quest Browser, played a crew game with a second player on an Oculus Rift through a PC browser. Voice had no echo, and voice and movement latency were good. They turned the crank together. This needed no platform-specific code beyond feature detection, so S8 passes. The design notes from that game (arms, player height, seated play, keeping in step on the crank and the rope) are design input for later features, not part of this spike.
 
 ### A Rift on Chrome 156: the session ended before its first frame (2026-10-30)
 

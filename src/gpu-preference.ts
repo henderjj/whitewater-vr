@@ -5,7 +5,7 @@
  * CPU's graphics enabled) a browser puts WebGL on the low-power one by
  * default, while Link renders on the graphics card the headset uses. Entering
  * VR then has to move the context across (`makeXRCompatible`), which loses
- * and restores it, and the session dies with it (John's Chrome over Air Link,
+ * and restores it, and the session dies with it (Chrome over Air Link,
  * 2026-10-10). three.js passes `powerPreference: 'default'` unless told
  * otherwise, and IWSDK creates the renderer without saying, so this changes
  * the default for WebGL contexts made after it runs. Call it before
