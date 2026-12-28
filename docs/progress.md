@@ -56,6 +56,7 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 | Found | Cause | Fix |
 | --- | --- | --- |
 | The bailer stays still while waves move the canoe | Only the hull and what is built into it tilted | [Everything stowed aboard](paddling.md#the-paddle-and-the-canoe) tilts with the hull: bailers, clipped-on paddles and lashed bags |
+| The canoe gets flipped round just before the fifth gate, on two runs | An eddy on the left ended 11 m above the gate, on the same side. Lining up for the gate put the bow in its still water while the current swung the stern round: 17 to 37 % of simulated crews who lined up early were spun | The eddy is 8 m further up, a little shorter and narrower, which leaves 21 m of clear water before the gate ([rivers.md](rivers.md#adding-a-river)) |
 
 These fixes are waiting for another look in the headset.
 
