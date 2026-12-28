@@ -13,6 +13,7 @@ function state(over: Partial<TipState> = {}): TipState {
     lake: false,
     keys: false,
     solo: true,
+    mate: 'look',
     ...over,
   };
 }
@@ -41,7 +42,7 @@ describe('tips', () => {
 
   it('teach the strokes one at a time on the lake, each by doing it', () => {
     const lessons = new Lessons();
-    const t = state({ lake: true, keys: true });
+    const t = state({ lake: true, keys: true, solo: false });
     for (const lesson of LESSONS) {
       expect(lessons.current).toBe(lesson);
       expect(tipFor(t, lessons)).not.toBe('');
@@ -51,5 +52,17 @@ describe('tips', () => {
     }
     expect(lessons.current).toBe(null);
     expect(tipFor(t, lessons)).toBe('');
+  });
+
+  it('say how to steer the computer paddler once the player can go forward, and only when there is one', () => {
+    const lessons = new Lessons();
+    const t = state({ lake: true });
+    expect(tipFor(t, lessons)).toContain('Forward stroke');
+    lessons.watch('forward', 0.6, 2);
+    expect(tipFor(t, lessons)).toContain('look where you want to go');
+    expect(tipFor({ ...t, mate: 'stick' }, lessons)).toContain('push a thumbstick');
+    expect(tipFor({ ...t, solo: false }, lessons)).toContain('Turn');
+    lessons.watch('forward', 0.6, 5);
+    expect(tipFor(t, lessons)).toContain('Turn');
   });
 });

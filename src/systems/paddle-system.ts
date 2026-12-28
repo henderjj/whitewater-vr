@@ -1,4 +1,4 @@
-import { createSystem, Matrix4, Mesh, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
+import { createSystem, InputComponent, Matrix4, Mesh, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
 import { crewSeat, crewWork, game } from '../game-state.js';
 import { decodePaddle, encodePaddle, PADDLE_PACKET_BYTES, type PaddlePacket } from '../net/boat-codec.js';
 import { type AvatarPose, PacketType, type PoseSample } from '../net/pose-codec.js';
@@ -18,6 +18,7 @@ import {
   stowPaddle,
   type Vec3,
 } from '../sim/paddle.js';
+import { type Guidance, wrapAngle } from '../sim/mate-aim.js';
 import { ComputerPaddler } from '../sim/paddler-ai.js';
 import { type ScriptKind, StrokeArm } from '../sim/stroke-script.js';
 import { forcedRelease, grip, handUse } from './grip-system.js';
@@ -53,6 +54,10 @@ export const paddling = {
   time: 0,
   /** The computer paddler's chore, when there is one. */
   computerChore: '' as Chore,
+  /** The flat page's camera is behind the canoe, so where it points says nothing about where to go (SeatSystem). */
+  outside: false,
+  /** Test: a push of the thumbstick, -1 (left) to 1 (right). */
+  stick: 0,
   /** Where this player's scripted hands are, for drawing them on the flat page. */
   pose: null as AvatarPose | null,
 };
@@ -92,6 +97,7 @@ export class PaddleSystem extends createSystem({}) {
   private readonly target = new Vector3();
   private readonly up = new Vector3();
   private readonly face = new Vector3();
+  private readonly gaze = new Vector3();
   private readonly basis = new Matrix4();
   private readonly fistBasis = new Matrix4();
   private readonly palmGoal = new Vector3();
@@ -156,7 +162,13 @@ export class PaddleSystem extends createSystem({}) {
         kind: this.computers[crewSeat()].arm.kind,
         side: this.computers[crewSeat()].arm.side,
         chore: paddling.computerChore,
+        /** How far off the bow it is aiming, right positive, rad. */
+        aim: wrapAngle(this.computers[crewSeat()].aim.heading - game.sim.heading),
       }),
+      /** Push a thumbstick, -1 (left) to 1 (right); 0 lets go. */
+      stick: (x: number) => {
+        paddling.stick = x;
+      },
       get received() {
         return self.received;
       },
@@ -268,6 +280,7 @@ export class PaddleSystem extends createSystem({}) {
     let chore: Chore = k.chore;
     if (settings.bot) {
       const computer = this.computers[seat];
+      this.guideByMate(computer.guide);
       computer.update(sim, dt);
       arm = computer.arm;
       me.lean = computer.lean;
@@ -289,15 +302,17 @@ export class PaddleSystem extends createSystem({}) {
     this.scriptChore = chore;
     netLink.script = this.sendScript;
     this.localPose ??= createPose();
-    this.fillPose(this.localPose, seat, arm, me.lean, chore);
+    this.scriptLook = settings.bot ? this.computers[seat].look : 0;
+    this.fillPose(this.localPose, seat, arm, me.lean, chore, this.scriptLook);
     paddling.pose = this.localPose;
   }
 
   private scriptArm: StrokeArm = this.keyArms.bow;
   private scriptChore: Chore = '';
+  private scriptLook = 0;
   private readonly sendScript = (out: AvatarPose): void => {
     const seat = game.mySeat;
-    this.fillPose(out, seat, this.scriptArm, game.sim.crew[seat].lean, this.scriptChore);
+    this.fillPose(out, seat, this.scriptArm, game.sim.crew[seat].lean, this.scriptChore, this.scriptLook);
     if (!settings.bot) {
       // Look where the player's camera does.
       this.camera.getWorldQuaternion(this.quat);
@@ -325,6 +340,7 @@ export class PaddleSystem extends createSystem({}) {
   private compute(seat: Seat, dt: number): void {
     const { sim } = game;
     const computer = this.computers[seat];
+    this.guideByPlayer(computer.guide);
     computer.update(sim, dt);
     sim.crew[seat].lean = computer.lean;
     const chore = sim.overboard === seat ? 'swim' : choreOf(computer);
@@ -334,9 +350,47 @@ export class PaddleSystem extends createSystem({}) {
     this.takeArm(seat, computer.arm, chore !== '', dt);
   }
 
+  /** Solo: this player's head and thumbsticks (or the comma and full stop keys) tell the computer paddler where to go. */
+  private guideByPlayer(g: Guidance): void {
+    const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
+    (immersive ? this.player.head : this.camera).getWorldQuaternion(this.quat);
+    this.readLook(g);
+    g.by = settings.mate;
+    if (paddling.outside) g.yaw = Number.NaN;
+    let stick = paddling.stick || (this.pressed.has('Period') ? 1 : 0) - (this.pressed.has('Comma') ? 1 : 0);
+    if (immersive) {
+      for (const side of SIDES) {
+        const x = this.input.xr.gamepads[side]?.getAxesValues(InputComponent.Thumbstick)?.x ?? 0;
+        if (Math.abs(x) > Math.abs(stick)) stick = x;
+      }
+    }
+    g.stick = stick;
+  }
+
+  /** The practice crewmate goes where the player it paddles with looks; their thumbsticks aren't sent. */
+  private guideByMate(g: Guidance): void {
+    g.stick = 0;
+    if (!netLink.haveRemote) {
+      g.yaw = Number.NaN;
+      return;
+    }
+    const { head } = netLink.remote;
+    this.quat.set(head.qx, head.qy, head.qz, head.qw);
+    this.readLook(g);
+  }
+
+  /** Which way a head turned by `this.quat` faces. The canoe never turns in this space, so that is from the bow. */
+  private readLook(g: Guidance): void {
+    const { gaze } = this;
+    gaze.set(0, 0, -1).applyQuaternion(this.quat);
+    g.yaw = Math.atan2(gaze.x, -gaze.z);
+    g.pitch = Math.asin(Math.max(-1, Math.min(1, gaze.y)));
+  }
+
   private puppet(out: AvatarPose): void {
     const seat = crewSeat();
-    this.fillPose(out, seat, this.computers[seat].arm, game.sim.crew[seat].lean, paddling.computerChore);
+    const computer = this.computers[seat];
+    this.fillPose(out, seat, computer.arm, game.sim.crew[seat].lean, paddling.computerChore, computer.look);
   }
 
   /** A crewmate's paddle: their packets push the canoe; what is drawn follows their drawn hands. */
@@ -452,8 +506,8 @@ export class PaddleSystem extends createSystem({}) {
 
   // --- A scripted body ---
 
-  /** Head and hands of somebody paddling by script, bailing, hauling or swimming. */
-  private fillPose(out: AvatarPose, seat: Seat, arm: StrokeArm, lean: number, chore: Chore): void {
+  /** Head and hands of somebody paddling by script, bailing, hauling or swimming. `look`: the head's turn to the right, rad. */
+  private fillPose(out: AvatarPose, seat: Seat, arm: StrokeArm, lean: number, chore: Chore, look: number): void {
     const z = SEAT_Z[seat];
     const t = paddling.time;
     const h = out.head;
@@ -470,7 +524,7 @@ export class PaddleSystem extends createSystem({}) {
       return;
     }
     const swing = chore ? 0 : arm.kind === 'rest' ? 0.02 : 0.09 * Math.cos(arm.phase * Math.PI * 2);
-    setPose(h, lean, SEAT_EYE - lean * lean * 0.5 - Math.abs(swing) * 0.15, z - 0.03 - swing, -0.12 - swing * 0.8, 0);
+    setPose(h, lean, SEAT_EYE - lean * lean * 0.5 - Math.abs(swing) * 0.15, z - 0.03 - swing, -0.12 - swing * 0.8, -look);
     if (chore === 'bail') {
       // Down for a scoop, up and over the side.
       const k = (t / 1.25) % 1;

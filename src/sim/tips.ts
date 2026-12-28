@@ -5,6 +5,7 @@
 
 import type { CanoeSim } from './canoe-sim.js';
 import type { Seat } from './canoe.js';
+import type { SteerBy } from './mate-aim.js';
 import type { Phase } from './run.js';
 
 /** Water aboard that is worth saying something about, litres. */
@@ -20,6 +21,8 @@ export interface TipState {
   keys: boolean;
   /** The other paddler is a computer. */
   solo: boolean;
+  /** How the player tells it where to go. */
+  mate: SteerBy;
 }
 
 /** The lessons on the lake, each done when the player has done it. */
@@ -29,9 +32,12 @@ export type Lesson = (typeof LESSONS)[number];
 export class Lessons {
   done = 0;
   private practised = 0;
+  /** Seconds of forward strokes made since the first lesson. */
+  private along = 0;
 
   reset(): void {
     this.done = 0;
+    this.along = 0;
     this.practised = 0;
   }
 
@@ -39,8 +45,14 @@ export class Lessons {
     return LESSONS[this.done] ?? null;
   }
 
+  /** Time to say how the computer paddler is steered: once they can go forward, until they have for a while. */
+  get steering(): boolean {
+    return this.done === 1 && this.along < STEERING_SECONDS;
+  }
+
   /** Watch the player's blade; a lesson is learnt after about a second and a half of doing it. */
   watch(kind: string, strength: number, dt: number): void {
+    if (this.done > 0 && kind === 'forward' && strength > 0.25) this.along += dt;
     const want = this.current;
     if (want === null) return;
     if (kind === want && (strength > 0.25 || want === 'hold')) this.practised += dt;
@@ -50,6 +62,21 @@ export class Lessons {
     }
   }
 }
+
+/** Forward strokes, blade in the water, before the tip about steering the computer paddler makes way, s. */
+const STEERING_SECONDS = 4;
+
+/** By what they steer with, for hands and for keys. */
+const STEERING_WORDS: Readonly<Record<SteerBy, readonly [hands: string, keys: string]>> = {
+  look: [
+    'Keep paddling and look where you want to go: your crewmate steers there. Or push a thumbstick',
+    'Keep paddling and drag the view to where you want to go: your crewmate steers there. Or hold the comma or full stop key',
+  ],
+  stick: [
+    'Keep paddling and push a thumbstick left or right: your crewmate steers that way',
+    'Keep paddling and hold the comma (left) or full stop (right) key: your crewmate steers that way',
+  ],
+};
 
 const LESSON_WORDS: Readonly<Record<Lesson, readonly [hands: string, keys: string]>> = {
   forward: [
@@ -82,6 +109,7 @@ export function tipFor(t: TipState, lessons: Lessons): string {
       : 'Taking on water: take the yellow jug by your left hip, scoop low, tip it over the side';
   }
   if (t.moored && !t.keys && !sim.crew[t.mine].paddle.held) return 'Squeeze both grips to take your paddle';
+  if (t.lake && t.solo && lessons.steering) return STEERING_WORDS[t.mate][t.keys ? 1 : 0];
   const lesson = t.lake || t.moored ? lessons.current : null;
   if (lesson && (t.lake || lesson === 'forward')) return LESSON_WORDS[lesson][t.keys ? 1 : 0];
   return '';

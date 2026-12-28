@@ -742,6 +742,18 @@ async function main() {
   const stowed = evalInApp(`window.__paddle.paddle('${seat}').held`);
   check('Letting go clips the paddle back on the gunwale', stowed === false);
 
+  //    Paddling on and looking to one side brings her round that way: the computer paddler steers by the player's head.
+  evalInApp("(window.__run.ask('restart'), true)");
+  await waitFor('a new run to steer', () => run().gen !== going.gen && run().darkness < 0.05, 15000);
+  const steerFrom = run();
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: -40, roll: 0 } });
+  evalInApp("(window.__paddle.stroke('forward', 'right'), true)");
+  const rightwards = await waitFor('her to come round', () => run().heading > steerFrom.heading + 0.3, 40000).catch(() => false);
+  check('Looking to the right brings the canoe round to the right', rightwards, JSON.stringify(evalInApp('window.__paddle.computer()')));
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
+  evalInApp('(window.__paddle.stroke(null), true)');
+  going = run();
+
   // 5. Bailing by hand: take the jug by the left hip, scoop low, tip it out over the side.
   evalInApp("(window.__run.ask('restart'), true)");
   await waitFor('a new run', () => run().gen !== going.gen && run().darkness < 0.05, 15000);
