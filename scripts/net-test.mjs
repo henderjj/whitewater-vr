@@ -1083,7 +1083,8 @@ async function main() {
     const s = report.local;
     check(
       'Round trip measured',
-      Number.isFinite(s.srtt) && s.srtt < 50,
+      // A page busy drawing answers a ping only once the frame is done, so each end can add a frame.
+      Number.isFinite(s.srtt) && s.srtt < Math.max(50, 2 * s.packetIntervalMs),
       `RTT ${s.srtt?.toFixed(1)} ms, route ${s.route}, connected in ${s.connectMs.toFixed(0)} ms`,
     );
     check('Pose packets arrive at about 45 Hz with no loss', s.lost === 0 && s.received > 100, `${s.received} received, ${s.lost} lost`);
@@ -1118,7 +1119,8 @@ async function main() {
     const l = report.lagged;
     check(
       'RTT reflects simulated lag',
-      l.srtt > 115 && l.srtt < 200,
+      // 120 to 160 ms simulated, and up to a frame at each end (see above).
+      l.srtt > 115 && l.srtt < 180 + 2 * l.packetIntervalMs,
       `RTT ${l.srtt.toFixed(1)} ms, arrival jitter ${l.arrivalJitterMs.toFixed(1)} ms, packet interval ${l.packetIntervalMs.toFixed(1)} ms, render delay ${l.renderDelayMs.toFixed(0)} ms`,
     );
     check(
