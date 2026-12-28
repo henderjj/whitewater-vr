@@ -10,7 +10,7 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Seated or kneeling, never standing; eyes always 1.0 m above the floor | One paddle length then suits everyone |
 | Capsize costs 15 seconds and goes back to the last eddy | It hurts without ending the run |
 | Rivers are built by hand from reusable pieces | Each piece brings its own current and foam |
-| Solo play with a computer paddler who never steers | Steering stays the players' job |
+| Solo play with a computer paddler who never steers | Steering stays the players' job. Changed after the first headset test, see below |
 | The canoe stays still and the river moves | Both players and everything aboard stay steady |
 
 ## While building
@@ -34,3 +34,4 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Paddlers and gloves have real proportions and smooth shading, though the world is flat-shaded | The first headset test found the blocky avatar and hands the least convincing thing in the game. Facets that suit a rock spoil a face |
 | Every paddler has the same face; only helmet, jacket and glove straps change colour | One model to make right first. Choosing a face is on the road map |
 | Finger joints are balls that turn inside each other, not blended skin | Blended weights pinch a knuckle bent 100 degrees, and a closed fist is what players see most |
+| The computer paddler evens out the player's strokes and steers to where they look, or push a thumbstick (28 December 2026) | In the first headset test she would not run straight alone: it copied the player's strokes without looking at the result. The player still chooses the way. A look counts only after resting 0.7 s, since people look at scenery and rocks too, and a thumbstick overrules it |

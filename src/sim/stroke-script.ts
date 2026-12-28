@@ -17,6 +17,8 @@ export const EASY_PERIOD = 1.7;
 /** How fast the scripted blade may move, m/s: quicker than any stroke, slow enough to look like arms. */
 const TIP_SPEED = 4.2;
 const DEEP = WATERLINE - 0.42;
+/** How far a fully skewed stroke moves the blade sideways over the pull, m. */
+const SLANT = 0.6;
 const CLEAR = WATERLINE + 0.28;
 
 export class StrokeArm {
@@ -25,6 +27,14 @@ export class StrokeArm {
   period = EASY_PERIOD;
   /** -1 to 1: which way a rudder steers (right positive). */
   steer = 0;
+  /**
+   * -1.15 to 1.15: a forward or back stroke that also moves the paddler's end of
+   * the canoe sideways, as a paddler does to keep her straight without
+   * missing a stroke. 1 pushes the blade out as it comes past, which moves
+   * their end away from it (a J-stroke); -1 pulls it in, which moves their
+   * end towards it.
+   */
+  skew = 0;
   /** 0 to 1 through the stroke; the pull comes first. */
   phase = 0.9;
   /** The hands, canoe space: on the T-grip and on the shaft. */
@@ -53,6 +63,11 @@ export class StrokeArm {
     this.phase = 0;
   }
 
+  /** How far out from the centre line the blade is, `t` of the way through a pull: straight along the hull, or slanted by `skew`. */
+  private across(t: number): number {
+    return 0.62 + SLANT * (this.skew > 0 ? this.skew * t : -this.skew * (1 - t));
+  }
+
   /** Carry the hands on by `dt`; `lean` moves them sideways with the body. */
   update(dt: number, lean = 0): void {
     const z0 = SEAT_Z[this.seat];
@@ -69,11 +84,11 @@ export class StrokeArm {
     h.z = z0 - 0.42;
     switch (this.kind) {
       case 'forward':
-        g.x = 0.62 * m;
+        g.x = this.across(pull ? t : 1 - ease(t)) * m;
         g.z = z0 + (pull ? -1.0 + 1.05 * t : 0.05 - 1.05 * ease(t));
         break;
       case 'back':
-        g.x = 0.62 * m;
+        g.x = this.across(pull ? t : 1 - ease(t)) * m;
         g.z = z0 + (pull ? 0.05 - 1.05 * t : -1.0 + 1.05 * ease(t));
         break;
       case 'draw':

@@ -38,15 +38,31 @@ The bow's eyes are 1.35 m ahead of the middle and the stern's 1.45 m behind it, 
 
 ## Alone: the computer paddler
 
-Playing solo, the computer takes the other seat. It paddles on the opposite side in time with you, copies what you are doing (forward, back, draw, pry, and braking once you have held your blade still for about half a second), and stops when you stop. It never steers for you. It leans with you, shoves when you are pinned, bails above 62 litres and hauls you in if you fall out. The practice crewmate (a second page with `?bot=1`) is the same paddler over the network.
+Playing solo, the computer takes the other seat. It paddles on the opposite side in time with you, copies what you are doing (forward, back, draw, pry, and braking once you have held your blade still for about half a second), and stops when you stop. A stroke is judged by what most of its push did, so a blade that wanders sideways as it goes in is still a forward stroke. It leans with you, shoves when you are pinned, bails above 62 litres and hauls you in if you fall out. The practice crewmate (a second page with `?bot=1`) is the same paddler over the network.
+
+### Keeping straight, and telling it where to go
+
+You choose the way; the computer paddler shapes its strokes to take her there. While you both paddle forward it slants its blade out or in as it pulls (as a real stern paddler does with a J-stroke), so that she keeps to the aim however hard, slowly or crookedly you pull, and it learns the slant your strokes need over a few pulls. More than 24 degrees off, it changes to draws or prys, or to wide sweeps where those turn her better. Carried sideways by the current, it points her up to 20 degrees past the aim, so that she travels to where you want and not only faces it.
+
+| You | The aim (`src/sim/mate-aim.ts`) |
+| --- | --- |
+| Look somewhere and keep paddling | There, once your look has rested in one place for 0.7 s. It is kept as a heading on the river, so keep looking at the gap while she comes round to it |
+| Glance about, sweep the view, look down at your paddle or over your shoulder | No change: looks shorter than 0.7 s, more than 75 degrees off the bow, or more than 50 degrees up or down don't count. Nor do ones within 6 degrees of the aim, so a head held a little askew doesn't turn her for ever |
+| Push either thumbstick left or right | That way for as long as you push, whatever you look at. It also turns her while you rest. Let go and she carries on the way she points |
+| Draw, pry or rudder | Yours: it copies or carries on, and never steers against you |
+| Paddle backwards | Straight back; looks don't count |
+
+**Computer aims** in the menu picks **Where I look** (the default) or **By thumbstick** (looks never count; also `?mate=stick`). Looking is the default because both hands are busy and it is what people do anyway. The thumbstick is there for when you want to study a rock without going to it. Sitting in the stern you can see the computer paddler turn its head to where it is aiming.
+
+The practice crewmate goes by where the player looks too, but not by their thumbsticks, which aren't sent.
 
 ## On a flat page
 
-A and D paddle on the left and right, S with them goes backwards, W carries on on the same side, Q and E draw, Z and C pry, R and T rudder, Space brakes, the left and right arrows lean, B bails, F hauls in a crewmate or a bag, V looks from behind, and dragging looks around. This is for testing and for a friend without a headset.
+A and D paddle on the left and right, S with them goes backwards, W carries on on the same side, Q and E draw, Z and C pry, R and T rudder, Space brakes, the left and right arrows lean, B bails, F hauls in a crewmate or a bag, V looks from behind, and dragging looks around, which also steers the computer paddler (not from behind). Comma and full stop stand in for the thumbstick. This is for testing and for a friend without a headset.
 
 ## Checks
 
-`test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
+`test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
 
 ## Headset check
 
@@ -54,4 +70,6 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 2. Take ten easy forward strokes on the right. You should move off with the computer paddler on the left, and going faster should not need hard pulls.
 3. Swap sides by lifting the paddle over the boat. It should follow without flipping.
 4. Turn both ways with draws and prys, then stop by holding the blade still. Aim: straight, turn and stop within five minutes of first trying.
-5. Say whether your shoulders are tired after ten minutes, and whether the vibration feels like water.
+5. Paddle forward on one side only, looking ahead: she should run straight. Then look at a point on the shore to one side and keep paddling: she should come round to it and hold it. Glance about: she should not follow. Push a thumbstick while looking ahead: she should turn that way until you let go.
+6. Say whether looking ever turned her when you didn't mean it to, or was too slow to; the rest time, 0.7 s, is easy to change.
+7. Say whether your shoulders are tired after ten minutes, and whether the vibration feels like water.
