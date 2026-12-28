@@ -194,7 +194,7 @@ function contextRestored(canvas: HTMLCanvasElement, gl: XrGl, timeoutMs: number)
  * Windows' software renderer, or the low-power GPU of a laptop) the browser
  * answers by losing the context and restoring it on the right adapter. three.js
  * carries on with the lost context, creating the XR layer throws, and IWSDK
- * ends the session (John's Chrome over Air Link, 2026-10-10, twice). Doing it
+ * ends the session (Chrome over Air Link, 2026-10-10, twice). Doing it
  * here instead, and waiting for the context to come back, keeps the session:
  * three.js's own call is then a no-op.
  */

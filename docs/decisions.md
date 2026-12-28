@@ -1,6 +1,6 @@
 # Decisions
 
-Why the game is the way it is. The agreed design is the [Whitewater Canoe concept](https://claude.ai/artifact/8a8rfvBKLuawj7ZEfjMyXi). Add a line here whenever a choice would puzzle someone later.
+Why the game is the way it is. The design was agreed in a separate document before building; what it decided is in the first table. Add a line here whenever a choice would puzzle someone later.
 
 ## From the design doc (agreed 27 December 2026)
 
@@ -17,7 +17,8 @@ Why the game is the way it is. The agreed design is the [Whitewater Canoe concep
 
 | Decision | Why |
 | --- | --- |
-| Built on past steps 1 and 2 without waiting for a headset check | John asked for as much as possible; the checks are listed in [progress.md](progress.md) |
+| Built on past steps 1 and 2 without waiting for a headset check | The owner asked for as much as possible; the checks are listed in [progress.md](progress.md) |
+| MIT license, with other people's licenses listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and written into every build | The repository is meant to be public, and the set-up files from IWSDK and the packages in the game ask for their notices to be kept |
 | The template is only the co-op base: its blocks, hoop, throwing, deck walking, height setting and physics engine are gone | They are not part of this game, and the physics engine was a large download nothing used. Loose cargo would bring it back |
 | A bag can be hooked with the blade as well as grabbed | Floating bags are often out of arm's reach, and letting go of the paddle in current costs a lot |
 | A swimmer climbs back after 12 seconds if nobody helps | A run must never get stuck |

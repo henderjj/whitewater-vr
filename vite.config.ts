@@ -2,7 +2,8 @@
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
  * This source code is licensed under the MIT license found in the
- * LICENSE file in the root directory of this source tree.
+ * LICENSE file in the root directory of this source tree (Meta's copy of it is in
+ * THIRD_PARTY_NOTICES.md).
  */
 
 import { iwsdkDev } from '@iwsdk/vite-plugin-dev';
@@ -23,6 +24,8 @@ export default defineConfig({
     sourcemap: process.env.NODE_ENV !== 'production',
     target: 'esnext',
     rollupOptions: { input: './index.html' },
+    // The licences of the packages in the bundle, published with the game: they ask for their notices to go with every copy.
+    license: { fileName: 'third-party-licenses.md' },
   },
   esbuild: { target: 'esnext' },
   // @drawcall/uikitml otherwise pulls a second three/@pmndrs/uikit graph

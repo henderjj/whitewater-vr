@@ -4,7 +4,7 @@ A two-player co-op VR game: paddle a tandem canoe down a river together, from fl
 
 - **What is in it and what is untested:** [docs/progress.md](docs/progress.md)
 - **What comes next:** [docs/roadmap.md](docs/roadmap.md)
-- **Why it is the way it is:** [docs/decisions.md](docs/decisions.md) and the [design doc](https://claude.ai/artifact/8a8rfvBKLuawj7ZEfjMyXi)
+- **Why it is the way it is:** [docs/decisions.md](docs/decisions.md)
 
 ## Features
 
@@ -101,3 +101,7 @@ docs/               a note for each feature, decisions, progress, road map
 ```
 
 Working on it: [AGENTS.md](AGENTS.md) holds the conventions and `.claude/skills/build-coop-vr-feature` the steps for a new feature.
+
+## License
+
+[MIT](LICENSE). What comes from others, and under what terms, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

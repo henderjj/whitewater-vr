@@ -36,7 +36,7 @@ Unit tests cover each presence state and the lobby replacing a stale connection 
 
 Use the Quest for one player and a desktop browser for the crewmate. The desktop shows the same sign in its window.
 
-1. On the computer, open `https://henderjj.github.io/patchwork-airship-vr/?room=TEST`. On the Quest, open the same address in the Quest Browser and enter VR. Wait until the computer's panel says connected.
+1. On the computer, open the airship game with `?room=TEST` in the address. On the Quest, open the same address in the Quest Browser and enter VR. Wait until the computer's panel says connected.
 2. **Headset off.** Take the headset off for 10 seconds, watching the computer. Say what its sign says, and whether everything carries on when you put the headset back on.
 3. **Meta button.** Press the Meta button so the system menu opens, wait 10 seconds, and go back to the game. Same question.
 4. **Sleep.** Take the headset off for 5 minutes so it sleeps, then put it back on. Say whether the two reconnect by themselves, and how long it takes.
