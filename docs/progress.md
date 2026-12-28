@@ -16,6 +16,7 @@ First version, December 2026:
 | Two players | One shared canoe with prediction, seat swaps, voice, reconnecting | [networking.md](networking.md) |
 | One player | A computer paddler in the other seat | [paddling.md](paddling.md) |
 | Comfort | Level horizon, spin caps, Gentle river, dark or spray ring, recentre | [comfort.md](comfort.md) |
+| Paddlers and hands | Life-size paddlers with a sculpted face, whitewater helmet, wet suit and life jacket; neoprene gloves | [graphics.md](graphics.md#canoe-and-paddlers), [hands.md](hands.md) |
 | Look and sound | Low-poly rivers, foam that follows the current, procedural sound | [graphics.md](graphics.md), [sound.md](sound.md) |
 | Menus and tips | River picker, game menu, Practice buttons, tips, slate and result board | [start-and-menu.md](start-and-menu.md) |
 
@@ -32,6 +33,7 @@ Nothing below has been tried by a person in a headset. In order, since the first
 5. [Graphics](graphics.md#headset-check): 90 Hz and no flicker on a Quest 3.
 6. [Sound](sound.md#headset-check).
 7. [Menus](start-and-menu.md#headset-check).
+8. [Hands](hands.md#headset-check).
 
 ## Setting up
 

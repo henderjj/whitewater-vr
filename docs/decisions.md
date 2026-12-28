@@ -31,3 +31,6 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Perf HUD off by default | It is for testing |
 | Best times are per river, water level and canoe, kept on each player's own device | No server, no accounts |
 | Every river must be finished by two scripted paddlers at every level in both canoes before it ships | It catches a blocked river without a playtest |
+| Paddlers and gloves have real proportions and smooth shading, though the world is flat-shaded | The first headset test found the blocky avatar and hands the least convincing thing in the game. Facets that suit a rock spoil a face |
+| Every paddler has the same face; only helmet, jacket and glove straps change colour | One model to make right first. Choosing a face is on the road map |
+| Finger joints are balls that turn inside each other, not blended skin | Blended weights pinch a knuckle bent 100 degrees, and a closed fist is what players see most |
