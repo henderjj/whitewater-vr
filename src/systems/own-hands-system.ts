@@ -3,7 +3,7 @@ import { copyCurls, createFingerCurls, poseName } from '../sim/hand-pose.js';
 import { createAvatarHand, crewCoat, PaddlerFigure } from '../scene-assets/avatar.scene-asset.js';
 import type { PosedHand } from '../scene-assets/hand.scene-asset.js';
 import { forcedRelease, handCurls, handUse } from './grip-system.js';
-import { LOCK_SLIP, LockedHand } from './hand-lock.js';
+import { LOCK_SLIP, LockedHand, onPaddle } from './hand-lock.js';
 import { crewLook, holdKindOf, NetSystem } from './net-system.js';
 import { paddling } from './paddle-system.js';
 import { seatView } from './seat-system.js';
@@ -18,7 +18,8 @@ const SIDES = ['left', 'right'] as const;
  * hand's) grip pose, posed by the fingers on the controller (or the tracked
  * hand's own; see GripSystem). While a hand holds a handle it is drawn
  * closed on the handle instead (grip locking, see hand-lock.ts), keeping the real hand's twist,
- * and lets go if the real hand strays more than LOCK_SLIP from it. The crewmate's hands are locked here
+ * and lets go if the real hand strays more than LOCK_SLIP from it, except of the paddle, which it holds
+ * for as long as the player squeezes. The crewmate's hands are locked here
  * too, through NetSystem, so this runs after the systems that move the
  * controls.
  *
@@ -86,9 +87,10 @@ export class OwnHandsSystem extends createSystem({}) {
       const hand = this.hands[side].mesh;
       // Hands worked by the keyboard or a test are drawn where the script puts them.
       const script = paddling.scripted ? paddling.pose : null;
-      hand.visible = script !== null || (immersive && this.input.xr.getPrimaryInputSource(side) !== undefined);
+      let kind = holdKindOf(handUse[side]);
+      // Out of the headset's sight, a hand on the paddle is still where the paddle is.
+      hand.visible = script !== null || (immersive && (this.input.xr.getPrimaryInputSource(side) !== undefined || onPaddle(kind)));
       if (hand.visible) {
-        let kind = holdKindOf(handUse[side]);
         if (script) {
           const p = script[side];
           this.gripPos.set(p.px, p.py, p.pz);
@@ -102,7 +104,7 @@ export class OwnHandsSystem extends createSystem({}) {
         const curls = copyCurls(script ? (side === 'left' ? script.leftFingers : script.rightFingers) : handCurls[side], this.curls[side]);
         const lock = this.locks[side];
         lock.update(dt, kind, this.gripPos, this.gripQuat, hand.position, hand.quaternion, curls);
-        if (lock.strain > LOCK_SLIP && !script) {
+        if (lock.strain > LOCK_SLIP && !script && !onPaddle(kind)) {
           forcedRelease[side] = true;
         }
         this.hands[side].pose(curls, lock.eased);

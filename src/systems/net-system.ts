@@ -20,8 +20,8 @@ import { copyCurls, createFingerCurls, type FingerCurls, setCurls } from '../sim
 import { settings } from '../settings.js';
 import { crewSeat, game } from '../game-state.js';
 import { crewPresence } from '../net/crew-presence.js';
-import { handCurls, handUse } from './grip-system.js';
-import { HoldKind, LockedHand } from './hand-lock.js';
+import { grip, handCurls, handUse } from './grip-system.js';
+import { HoldKind, LockedHand, onPaddle } from './hand-lock.js';
 import { perf } from './perf-hud-system.js';
 import { describeBrowser, readGpu } from '../perf/platform-report.js';
 import { softwareRendererNote, vrStartMessage, vrSupportNote } from '../vr-messages.js';
@@ -695,11 +695,11 @@ export class NetSystem extends createSystem({}) {
     readWorldPose(immersive ? player.head : this.camera, this.local.head, this.tmpPos, this.tmpQuat, this.tmpScale);
     const xr = this.input.xr;
     let flags = 0;
-    if (immersive && xr.getPrimaryInputSource('left')) {
+    if (immersive && xr.getPrimaryInputSource('left') && grip.left.unseen === 0) {
       readWorldPose(player.gripSpaces.left, this.local.left, this.tmpPos, this.tmpQuat, this.tmpScale);
       flags |= FLAG_LEFT_TRACKED;
     }
-    if (immersive && xr.getPrimaryInputSource('right')) {
+    if (immersive && xr.getPrimaryInputSource('right') && grip.right.unseen === 0) {
       readWorldPose(player.gripSpaces.right, this.local.right, this.tmpPos, this.tmpQuat, this.tmpScale);
       flags |= FLAG_RIGHT_TRACKED;
     }
@@ -721,7 +721,12 @@ export class NetSystem extends createSystem({}) {
     f.poseBody(this.tmpEuler.y);
     setFromPose(f.hands.left.mesh, r.left);
     setFromPose(f.hands.right.mesh, r.right);
-    f.setVisible(true, (r.flags & FLAG_LEFT_TRACKED) !== 0, (r.flags & FLAG_RIGHT_TRACKED) !== 0);
+    // A hand their headset has lost sight of is still drawn while it holds the paddle, which says where it is.
+    f.setVisible(
+      true,
+      (r.flags & FLAG_LEFT_TRACKED) !== 0 || onPaddle(r.holds & 15),
+      (r.flags & FLAG_RIGHT_TRACKED) !== 0 || onPaddle(r.holds >> 4),
+    );
   }
 
   /**

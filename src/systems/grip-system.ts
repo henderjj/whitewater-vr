@@ -26,7 +26,14 @@ export interface GripState {
   down: boolean;
   /** The hand is tracked as a hand rather than a controller. */
   hand: boolean;
+  /** Seconds since the headset last saw this hand or its controller; 0 while it does. Its pose is then the last one seen. */
+  unseen: number;
 }
+
+/** A squeeze ends below this pull, however firm the browser wants one to start: a hand that relaxes a little doesn't let go. */
+const SQUEEZE_KEEP = 0.25;
+/** A hand that was gripping when the headset lost sight of it is taken to grip on for this long, s. */
+export const UNSEEN_HOLD = 1;
 
 /**
  * Grip for each hand this frame, from the controller's grip button or, with
@@ -34,8 +41,8 @@ export interface GripState {
  * rescues read this instead of the grip button, so they work the same either way.
  */
 export const grip: Record<Side, GripState> = {
-  left: { pressed: false, down: false, hand: false },
-  right: { pressed: false, down: false, hand: false },
+  left: { pressed: false, down: false, hand: false, unseen: 0 },
+  right: { pressed: false, down: false, hand: false, unseen: 0 },
 };
 
 /**
@@ -117,9 +124,12 @@ export class GripSystem extends createSystem({}) {
     for (const side of SIDES) {
       const state = grip[side];
       const pad = this.input.xr.gamepads[side];
-      let pressed = !!pad?.getButtonPressed(InputComponent.Squeeze);
+      let pressed =
+        !!pad &&
+        (pad.getButtonPressed(InputComponent.Squeeze) || (state.pressed && pad.getButtonValue(InputComponent.Squeeze) > SQUEEZE_KEEP));
       const hand = session && frame && space ? this.findHand(session, side) : null;
       state.hand = hand !== null;
+      let seen = (pad !== undefined || hand !== null) && !this.untracked(side);
       if (
         hand &&
         frame &&
@@ -127,11 +137,17 @@ export class GripSystem extends createSystem({}) {
         (frame as XRFrame & { fillPoses?: FillPoses }).fillPoses?.(this.spacesFor(side, hand), space, this.joints)
       ) {
         pressed = this.hands[side].update(this.joints) || pressed;
+        seen = true;
         curlsFromJoints(this.joints, this.targetCurls[side]);
       } else {
-        this.hands[side].reset();
+        // Some browsers list a hand but can't give its joints: IWSDK's word on whether it is there then stands.
+        if (hand && typeof (frame as { fillPoses?: FillPoses } | undefined)?.fillPoses === 'function') seen = false;
+        // Out of sight for a moment, in a tracked hand's case behind the other one or the paddler: not let go.
+        if (session && !seen && state.pressed && state.unseen < UNSEEN_HOLD) pressed = true;
+        else this.hands[side].reset();
         this.readFingers(side, pad);
       }
+      state.unseen = seen ? 0 : state.unseen + delta;
       easeCurls(handCurls[side], this.targetCurls[side], Math.min(delta, 0.1));
       if (forcedRelease[side]) {
         forcedRelease[side] = pressed;
@@ -140,6 +156,11 @@ export class GripSystem extends createSystem({}) {
       state.down = pressed && !state.pressed;
       state.pressed = pressed;
     }
+  }
+
+  /** The browser lists this hand's controller but can't say where it is. IWSDK 1.2.0 works this out each frame and keeps it to itself. */
+  private untracked(side: Side): boolean {
+    return (this.input.xr as unknown as { untrackedPrimary?: Record<Side, boolean> }).untrackedPrimary?.[side] === true;
   }
 
   /** Target finger curls from a controller's sensors (or a relaxed hand with no controller). */

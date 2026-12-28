@@ -704,6 +704,54 @@ async function main() {
     degreesFrom(turned, straight) > 25 && degreesFrom(turned, straight) < 55 && degreesFrom(returned, straight) < 3,
     `turned ${degreesFrom(turned, straight).toFixed(0)}°, back to ${degreesFrom(returned, straight).toFixed(1)}°`,
   );
+
+  // 3c. The hands stay where they took hold: a hand pulled far off along the shaft still holds on, the gloves stay on the paddle,
+  //     and letting go and taking hold again with the blade a little above level doesn't turn the paddle end for end.
+  const holding = () =>
+    evalInApp(
+      `({ p: window.__paddle.paddle('${seat}'), power: window.__run.game.sim.crew['${seat}'].paddle.power, left: window.__ownHands.fist('left'), right: window.__ownHands.fist('right'), top: window.__paddle.top('${seat}') })`,
+    );
+  const alongShaft = (at, p) => (at[0] - p.grip.x) * p.dir.x + (at[1] - p.grip.y) * p.dir.y + (at[2] - p.grip.z) * p.dir.z;
+  const place = alongShaft(holding().right, holding().p);
+  const pulled = ready.top.map((v, i) => v + ((ready.low[i] - v) / 0.62) * 1.25);
+  moveTo('right', pulled, 0.3);
+  const stretched = await waitFor(
+    'the paddle to come with the hand',
+    () => {
+      const h = holding();
+      return h.p.spread > 0.87 && h;
+    },
+    8000,
+  ).catch(holding);
+  check(
+    'A hand pulled 63 cm further along the shaft still holds on, with both gloves on the paddle',
+    stretched.power === 1 &&
+      offShaft(stretched.left, stretched.p) < 0.04 &&
+      Math.abs(alongShaft(stretched.right, stretched.p) - stretched.p.spread) < 0.04,
+    `held ${(place * 100).toFixed(0)} cm down, then ${(stretched.p.spread * 100).toFixed(0)}; power ${stretched.power}`,
+  );
+  const levelLow = [ready.top[0] + 0.62, ready.top[1] + 0.06, ready.top[2]];
+  moveTo('right', levelLow, 0.3);
+  const level = await waitFor(
+    'the paddle to come level',
+    () => {
+      const h = holding();
+      return h.p.dir.x > 0.97 && h;
+    },
+    8000,
+  ).catch(holding);
+  squeeze('right', 0);
+  await waitFor('one hand to let go', () => holding().power < 1, 8000).catch(() => null);
+  squeeze('right', 1);
+  await waitFor('it to take hold again', () => holding().power === 1, 8000).catch(() => null);
+  await sleep(600);
+  const retaken = holding();
+  check(
+    'Taking hold again with the lower hand the higher of the two leaves the paddle the same way round',
+    level.top === 'left' && retaken.top === 'left' && retaken.power === 1 && retaken.p.dir.x > 0.9,
+    `the blade's way ${level.p.dir.x.toFixed(2)}, then ${retaken.p.dir.x.toFixed(2)}; ${retaken.top} hand on the T-grip`,
+  );
+  moveTo('right', ready.low, 0.3);
   iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
 
   // 4. Forward strokes with the controllers push off from the bank and get

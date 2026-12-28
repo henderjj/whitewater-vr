@@ -9,20 +9,11 @@ import { HEAD_AHEAD, restingShoulder, shoulderAt } from '../sim/body.js';
 import { SEAT_EYE, SEAT_Z, type Seat, SEATS } from '../sim/canoe.js';
 import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD } from '../sim/fist.js';
 import { frameDelta } from '../sim/frame-clock.js';
-import {
-  createPaddle,
-  LOWER_HAND_MAX,
-  LOWER_HAND_MIN,
-  PaddleHands,
-  type PaddleState,
-  type Side,
-  stowPaddle,
-  type Vec3,
-} from '../sim/paddle.js';
+import { createPaddle, PaddleHands, type PaddleState, type Side, stowPaddle, type Vec3 } from '../sim/paddle.js';
 import { type Guidance, wrapAngle } from '../sim/mate-aim.js';
 import { ComputerPaddler } from '../sim/paddler-ai.js';
 import { type ScriptKind, StrokeArm } from '../sim/stroke-script.js';
-import { forcedRelease, grip, handUse } from './grip-system.js';
+import { forcedRelease, grip, handUse, UNSEEN_HOLD } from './grip-system.js';
 import { HoldKind, lockResolvers } from './hand-lock.js';
 import { buzz } from './haptics.js';
 import { FLAG_LEFT_TRACKED, FLAG_RIGHT_TRACKED, netLink } from './net-system.js';
@@ -86,6 +77,9 @@ export class PaddleSystem extends createSystem({}) {
   private readonly turns = { left: new Quaternion(), right: new Quaternion() };
   private readonly holding = { left: false, right: false };
   private readonly toggled = { left: false, right: false };
+  /** Hands still squeezing since they held something else (the bailer, the crewmate): that squeeze doesn't go on to take the paddle. */
+  private readonly spent = { left: false, right: false };
+  private changesFelt = 0;
   private readonly remote = { paddle: createPaddle('stern'), info: newInfo(), at: Number.NEGATIVE_INFINITY, gap: 1000 / SEND_HZ };
   private readonly incoming = newInfo();
   private readonly drawHands = new PaddleHands();
@@ -122,12 +116,13 @@ export class PaddleSystem extends createSystem({}) {
       axis.copy(this.wide[seat]);
       palm.set(p.dir.x, p.dir.y, p.dir.z);
     });
+    // At its own place on the shaft, wherever along it the real hand has strayed.
     lockResolvers.set(HoldKind.PaddleLow, (hand, point, axis) => {
       const p = paddling.drawn[this.nearest(hand)];
       axis.set(p.dir.x, p.dir.y, p.dir.z);
-      const along = (hand.x - p.grip.x) * axis.x + (hand.y - p.grip.y) * axis.y + (hand.z - p.grip.z) * axis.z;
-      point.set(p.grip.x, p.grip.y, p.grip.z).addScaledVector(axis, Math.min(LOWER_HAND_MAX, Math.max(LOWER_HAND_MIN, along)));
+      point.set(p.grip.x, p.grip.y, p.grip.z).addScaledVector(axis, p.spread);
     });
+    this.drawHands.told = true;
     const onKey = (event: KeyboardEvent) => this.onKey(event);
     const onBlur = () => this.pressed.clear();
     window.addEventListener('keydown', onKey);
@@ -162,6 +157,8 @@ export class PaddleSystem extends createSystem({}) {
         return { kind: b.kind, under: b.under, strength: b.strength, bite: b.bite, strokes: b.strokes, x: b.x, z: b.z };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
+      /** Which hand has the T-grip. */
+      top: (seat: Seat) => (this.turned[seat] ?? this.hands[seat]).top,
       /** Along the T-grip and across the blade, as drawn. */
       wide: (seat: Seat) => this.wide[seat].toArray(),
       computer: () => ({
@@ -246,18 +243,21 @@ export class PaddleSystem extends createSystem({}) {
     this.player.head.getWorldPosition(this.pos);
     me.lean = this.pos.x;
     const swimming = game.sim.overboard === seat;
+    const hands = this.hands[seat];
     for (const side of SIDES) {
       const g = grip[side];
       const use = handUse[side];
       const free = use === null || use === 'paddle-top' || use === 'paddle-low';
+      this.spent[side] = !free || (this.spent[side] && g.pressed);
       if (settings.grip === 'toggle') {
-        if (!free || forcedRelease[side] || swimming) this.toggled[side] = false;
+        if (!free || forcedRelease[side] || swimming || g.unseen > UNSEEN_HOLD) this.toggled[side] = false;
         else if (g.down) this.toggled[side] = !this.toggled[side];
         this.holding[side] = this.toggled[side];
       } else {
-        this.holding[side] = g.pressed && free && !swimming;
+        this.holding[side] = g.pressed && free && !swimming && !this.spent[side];
       }
-      if (this.holding[side]) {
+      hands.unseen[side] = this.holding[side] && g.unseen > 0;
+      if (this.holding[side] && !hands.unseen[side]) {
         const space = this.player.gripSpaces[side];
         space.updateWorldMatrix(true, false);
         space.matrixWorld.decompose(this.pos, this.quat, this.scale);
@@ -265,10 +265,15 @@ export class PaddleSystem extends createSystem({}) {
         this.turns[side].copy(this.quat);
       }
     }
-    const { left, right } = this.holding;
-    const hands = this.hands[seat];
+    const left = this.holding.left && !hands.unseen.left;
+    const right = this.holding.right && !hands.unseen.right;
     const { fists, turns } = this;
     hands.update(me.paddle, left ? fists.left : null, right ? fists.right : null, seat, dt, turns.left, turns.right);
+    if (hands.changes !== this.changesFelt) {
+      // The paddle has turned round in the hands: say so.
+      this.changesFelt = hands.changes;
+      for (const side of SIDES) buzz(this.input.xr.gamepads[side]?.gamepad, side, 0.6, 60);
+    }
     me.paddle.angled = me.paddle.held && settings.blade === 'real';
     this.turned[seat] = hands;
     for (const side of SIDES) {
@@ -337,6 +342,7 @@ export class PaddleSystem extends createSystem({}) {
     const right = arm.topHand === 'left' ? low : top;
     this.turned[seat] = null;
     this.hands[seat].top = arm.topHand;
+    this.hands[seat].unseen.left = this.hands[seat].unseen.right = false;
     this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
     paddle.angled = false;
     copyPaddle(paddle, paddling.drawn[seat]);
@@ -425,11 +431,17 @@ export class PaddleSystem extends createSystem({}) {
     const pose = netLink.remote;
     const l = pose.holds & 15;
     const rt = pose.holds >> 4;
-    const left = l === HoldKind.PaddleTop || l === HoldKind.PaddleLow;
-    const right = rt === HoldKind.PaddleTop || rt === HoldKind.PaddleLow;
+    // A hand their headset has lost sight of for a moment holds on, but its pose is an old one.
+    const { unseen } = this.drawHands;
+    unseen.left = (l === HoldKind.PaddleTop || l === HoldKind.PaddleLow) && (pose.flags & FLAG_LEFT_TRACKED) === 0;
+    unseen.right = (rt === HoldKind.PaddleTop || rt === HoldKind.PaddleLow) && (pose.flags & FLAG_RIGHT_TRACKED) === 0;
+    const left = (l === HoldKind.PaddleTop || l === HoldKind.PaddleLow) && !unseen.left;
+    const right = (rt === HoldKind.PaddleTop || rt === HoldKind.PaddleLow) && !unseen.right;
     if (left) this.fistOfPose(pose.left, 'left');
     if (right) this.fistOfPose(pose.right, 'right');
     this.drawHands.top = l === HoldKind.PaddleTop || rt === HoldKind.PaddleLow ? 'left' : 'right';
+    // Their page says where on the shaft their lower hand is, unless it is on an older build; ours can only guess it from the poses.
+    if (fresh && r.paddle.held && r.paddle.spread > 0) this.drawHands.spread = r.paddle.spread;
     const { drawFists, drawTurns } = this;
     this.drawHands.update(drawn, left ? drawFists.left : null, right ? drawFists.right : null, seat, dt, drawTurns.left, drawTurns.right);
     this.turned[seat] = this.drawHands;
@@ -673,6 +685,7 @@ export function copyPaddle(from: PaddleState, to: PaddleState): void {
   to.held = from.held;
   to.power = from.power;
   to.angled = from.angled;
+  to.spread = from.spread;
   copyVec(from.grip, to.grip);
   copyVec(from.dir, to.dir);
   copyVec(from.vel, to.vel);

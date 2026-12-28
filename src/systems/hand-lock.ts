@@ -33,6 +33,9 @@ export const HoldKind = {
   Mate: 4,
 } as const;
 
+/** Held for as long as the player squeezes, however far off the real hand is: letting go and taking hold again is what turns a paddle about. */
+export const onPaddle = (kind: number): boolean => kind === HoldKind.PaddleTop || kind === HoldKind.PaddleLow;
+
 /**
  * Where a hand at `hand` (scene space) holding a control grips it: the point
  * on the handle's centre line its palm closes round, and which way the
@@ -47,7 +50,7 @@ export const lockResolvers = new Map<number, LockResolver>();
 
 /** Taking hold or letting go eases the drawn hand over this long, s. */
 export const LOCK_EASE = 0.08;
-/** A hand further than this from what it holds lets go, so the drawn hand never stretches far from the real one, m. */
+/** A hand further than this from what it holds lets go, so the drawn hand never stretches far from the real one, m. Not from the paddle (`onPaddle`). */
 export const LOCK_SLIP = 0.25;
 /** The pose a hand takes on a handle. */
 const CLOSED: FingerCurls = { index: 1, grip: 1, thumb: 1 };

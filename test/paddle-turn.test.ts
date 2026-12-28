@@ -72,7 +72,8 @@ describe('the paddle turns with the hands', () => {
     const top = hand('left', new Vector3(1, 0, 0), AHEAD);
     hands.update(paddle, TOP, LOW, 'bow', 0.011, top, new Quaternion());
     const [dir, wide] = [v(paddle.dir), v(hands.wide)];
-    hands.update(paddle, TOP, null, 'bow', 0.011, top, null);
+    // The paddle takes a moment to settle into the one hand.
+    for (let i = 0; i < 12; i++) hands.update(paddle, TOP, null, 'bow', 0.011, top, null);
     expect(v(paddle.dir).distanceTo(dir)).toBeLessThan(1e-6);
     const turn = new Quaternion().setFromAxisAngle(new Vector3(0.3, 0.2, 0.9).normalize(), 0.7);
     hands.update(paddle, TOP, null, 'bow', 0.011, turn.clone().multiply(top), null);
