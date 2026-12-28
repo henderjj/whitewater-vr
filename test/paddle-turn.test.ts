@@ -18,8 +18,9 @@ const spin = (axis: Vector3, angle: number, q: Quaternion) => new Quaternion().s
 const v = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
 const AHEAD = new Vector3(0, 0, -1);
 const UP = new Vector3(0, 1, 0);
-const TOP = { x: 0.3, y: 0.98, z: -1.8 };
-const LOW = { x: 0.3, y: 0.4, z: -1.8 };
+// Beside the canoe, where its sides have no say.
+const TOP = { x: 0.75, y: 0.98, z: -1.8 };
+const LOW = { x: 0.75, y: 0.4, z: -1.8 };
 
 /** Both hands on an upright paddle, the left one over the T-grip. */
 function both(top: Quaternion, hands = new PaddleHands()): PaddleHands {

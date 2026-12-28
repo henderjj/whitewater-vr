@@ -324,6 +324,7 @@
           <div class="label">Go to</div>
           <div class="choices">
             <Button id="menu-eddy" class="choice" size="sm" variant="secondary">Next eddy</Button>
+            <Button id="menu-bank" class="choice" size="sm" variant="secondary">By the bank</Button>
             <Button id="menu-pin" class="choice" size="sm" variant="secondary">On a rock</Button>
           </div>
         </div>

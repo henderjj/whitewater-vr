@@ -9,9 +9,10 @@
  * and slips are worked out in canoe space (src/sim/canoe.ts).
  */
 
-import { type BoatSpec, BOATS, SEAT_Z, type Seat } from './canoe.js';
-import { Blade, createPaddle, type PaddleState } from './paddle.js';
-import { createWater, type River } from './river.js';
+import { type BoatSpec, BOATS, SEAT_Z, type Seat, WATERLINE } from './canoe.js';
+import { Blade, createPaddle, PADDLE_LENGTH, type PaddleState } from './paddle.js';
+import { bladeInBoat } from './hull-guard.js';
+import { createWater, type Located, obstacleReach, type River } from './river.js';
 
 /** Canoe, two paddlers and gear, kg. */
 const DRY_MASS = 235;
@@ -46,6 +47,19 @@ const LEAN_MAX = 0.4;
 /** Hits harder than this can throw a paddler out, m/s. */
 const THROW_SPEED = 2.4;
 const THROW_COOLDOWN = 25;
+/** The most a paddler can shove off something solid with, N: about twice a stroke. */
+export const SHOVE_MOST = 300;
+/** How a blade gives against something solid, N per m in and N per m/s, and how quickly a shove builds, N/s. */
+const SHOVE_STIFF = 1500;
+const SHOVE_DAMP = 260;
+const SHOVE_RISE = 3500;
+/** Pressed in further than this counts for no more, m. */
+const SHOVE_DEEP = 0.25;
+/** How far out from her middle, and how far above the water, a paddler feels for something to shove off, m. */
+const SHOVE_REACH = 0.95;
+const SHOVE_DEPTH = -0.25;
+/** How well a blade grips what it is set against: a push along it carries this much of the shove. */
+const SHOVE_GRIP = 0.35;
 /** Held broadside on a rock this long, she is pinned, s. */
 const PIN_SECONDS = 1.1;
 /** Both leaning and both pushing for this long gets her off, s. */
@@ -122,6 +136,17 @@ export class CanoeSim {
   private pressOn = -1;
   private grace = 0;
   private throwWait = 5;
+  private readonly spot: Located = { s: 0, n: 0, i: 0 };
+  /** The last blade's shove on something solid, N, and where on her it acts, canoe space. */
+  private shoveX = 0;
+  private shoveZ = 0;
+  private shoveAtX = 0;
+  private shoveAtZ = 0;
+  /** What a blade is deepest in: how far, and which way is out, river space. */
+  private deep = 0;
+  private onBank = false;
+  private outX = 0;
+  private outZ = 0;
 
   constructor(public river: River) {}
 
@@ -157,6 +182,9 @@ export class CanoeSim {
     h.capsized = '';
     h.thrown = null;
     h.freed = false;
+    const { bow, stern } = this.crew;
+    bow.blade.caught = bow.blade.left = bow.blade.struck = false;
+    stern.blade.caught = stern.blade.left = stern.blade.struck = false;
     const steps = Math.max(1, Math.ceil(dt * 80));
     for (let i = 0; i < steps; i++) this.step(dt / steps, rules);
   }
@@ -236,18 +264,19 @@ export class CanoeSim {
       const blade = p.blade;
       if (p.aboard) {
         blade.update(p.paddle, seat, across - this.spin * blade.z, slipZ + this.spin * blade.x, dt);
-        this.fend(blade, p.paddle, sin, cos);
-        fx += blade.fx;
-        fz += blade.fz;
+        this.shoveOff(blade, p.paddle, sin, cos, dt);
+        fx += blade.fx + this.shoveX;
+        fz += blade.fz + this.shoveZ;
         // The stern's strokes turn her a little more, as they do; spare turning from plain forward strokes keeps her steerable.
         const turn = -blade.z * blade.fx + blade.x * blade.fz * (blade.kind === 'forward' ? 0.75 : 1.2);
-        torque += turn;
+        torque += turn - this.shoveAtZ * this.shoveX + this.shoveAtX * this.shoveZ;
         leaning += clampLean(p.lean);
         hands++;
         if (blade.idle < 0.9) pushing++;
       } else {
         blade.under = 0;
         blade.kind = 'none';
+        blade.shove = blade.into = 0;
         // Hanging on the gunwale.
         leaning += this.overboardSide * 0.12;
       }
@@ -314,30 +343,121 @@ export class CanoeSim {
     return w.y - right;
   }
 
-  /** A blade planted on a rock shoves the canoe off it. */
-  private fend(blade: Blade, paddle: PaddleState, sin: number, cos: number): void {
-    if (!paddle.held) return;
-    const bx = this.x + blade.x * cos - blade.z * sin;
-    const bz = this.z + blade.x * sin + blade.z * cos;
-    const list = this.river.obstacles;
-    for (let i = 0; i < list.length; i++) {
-      const o = list[i];
-      const dx = bx - o.x;
-      if (dx > 3 || dx < -3) continue;
-      const dz = bz - o.z;
-      const d = Math.sqrt(dx * dx + dz * dz);
-      if (d > o.r + 0.08 || d < 1e-3) continue;
-      // Away from the rock, towards the canoe.
-      const ax = this.x - o.x;
-      const az = this.z - o.z;
-      const a = Math.sqrt(ax * ax + az * az) || 1;
-      const push = 150 * paddle.power;
-      blade.fx += ((ax * cos + az * sin) / a) * push;
-      blade.fz += ((-ax * sin + az * cos) / a) * push;
-      blade.strength = 1;
-      blade.idle = 0;
+  /**
+   * A blade set against a bank, a rock or a fallen tree shoves the canoe off
+   * it: it gives a little, like a spring, so she moves as far and as fast as
+   * the arms push, and one held out between her and a rock fends her off.
+   * It can only push, never pull.
+   */
+  private shoveOff(blade: Blade, paddle: PaddleState, sin: number, cos: number, dt: number): void {
+    this.shoveX = this.shoveZ = 0;
+    blade.sinceShove += dt;
+    this.deep = 0;
+    if (paddle.held && !bladeInBoat(paddle)) {
+      // The tip, and the blade's middle for a rock with steep sides.
+      this.feelFor(paddle, PADDLE_LENGTH, sin, cos);
+      this.feelFor(paddle, PADDLE_LENGTH - 0.25, sin, cos);
+    }
+    if (this.deep <= 0) {
+      blade.shove = blade.into = blade.pressed = 0;
       return;
     }
+    const lx = this.shoveAtX;
+    const lz = this.shoveAtZ;
+    const nx = this.outX * cos + this.outZ * sin;
+    const nz = -this.outX * sin + this.outZ * cos;
+    if (blade.into <= 0) blade.struck = true;
+    blade.into = this.deep;
+    blade.awayX = nx;
+    blade.awayZ = nz;
+    // How fast the blade goes over the ground, canoe space.
+    const vx = this.vx * cos + this.vz * sin - this.spin * lz + paddle.vel.x;
+    const vz = -this.vx * sin + this.vz * cos + this.spin * lx + paddle.vel.z;
+    const inwards = -(vx * nx + vz * nz);
+    const most = SHOVE_MOST * paddle.power;
+    // Only what the blade has been pressed in counts: one that is just lowered on to the bed, as in a stroke close to the bank, scrapes along.
+    const pressed = this.onBank ? Math.max(0, blade.pressed + inwards * dt) : this.deep;
+    blade.pressed = Math.min(SHOVE_DEEP, this.deep, pressed);
+    const want = blade.pressed > 0 ? Math.min(most, Math.max(0, SHOVE_STIFF * blade.pressed + SHOVE_DAMP * inwards) * paddle.power) : 0;
+    const shove = Math.min(want, blade.shove + SHOVE_RISE * dt);
+    blade.shove = shove;
+    // It grips as well as shoves, so she can be walked along a bank.
+    const along = vz * nx - vx * nz;
+    const grip = (-along / Math.max(0.4, Math.abs(along))) * shove * SHOVE_GRIP;
+    this.shoveX = nx * shove - nz * grip;
+    this.shoveZ = nz * shove + nx * grip;
+    // The water's push the same way is part of the shove, not on top of it.
+    const water = blade.fx * nx + blade.fz * nz;
+    if (water > 0) {
+      const less = Math.min(water, shove);
+      blade.fx -= nx * less;
+      blade.fz -= nz * less;
+    }
+    const strength = shove / SHOVE_MOST;
+    if (strength > blade.strength) blade.strength = strength;
+    if (strength > 0.2) blade.idle = blade.sinceShove = 0;
+  }
+
+  /** Is the point `a` down the shaft inside anything solid, and deeper than what was found before? */
+  private feelFor(paddle: PaddleState, a: number, sin: number, cos: number): void {
+    const { grip, dir } = paddle;
+    this.probe(grip.x + dir.x * a, grip.z + dir.z * a, sin, cos, grip.y + dir.y * a - WATERLINE);
+  }
+
+  /** The same for a point in canoe space, `h` above the water. */
+  private probe(lx: number, lz: number, sin: number, cos: number, h = SHOVE_DEPTH): void {
+    const x = this.x + lx * cos - lz * sin;
+    const z = this.z + lx * sin + lz * cos;
+    const { river, spot } = this;
+    const list = river.obstacles;
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      const dx = x - o.x;
+      if (dx > 4 || dx < -4) continue;
+      const dz = z - o.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const into = obstacleReach(o, h) - d;
+      if (into > this.deep && d > 1e-3) {
+        this.found(into, dx / d, dz / d, lx, lz);
+        this.onBank = false;
+      }
+    }
+    river.locate(x, z, this.hint, spot);
+    const past = river.pastBank(spot.i, spot.n, h);
+    if (past > this.deep) {
+      const side = spot.n > 0 ? 1 : -1;
+      this.found(past, river.tz[spot.i] * side, -river.tx[spot.i] * side, lx, lz);
+      this.onBank = true;
+    }
+  }
+
+  /**
+   * Which side of a seat something solid lies on, close enough to set a blade
+   * against: -1 left, 1 right, 0 neither.
+   */
+  solidBeside(seat: Seat): -1 | 0 | 1 {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    // Where the blade goes in, and half a metre nearer the middle of the canoe.
+    const z = SEAT_Z[seat] - 0.45;
+    const inner = z + (seat === 'bow' ? 0.5 : -0.5);
+    this.deep = 0;
+    this.probe(-SHOVE_REACH, z, sin, cos);
+    this.probe(-SHOVE_REACH, inner, sin, cos);
+    const left = this.deep;
+    this.deep = 0;
+    this.probe(SHOVE_REACH, z, sin, cos);
+    this.probe(SHOVE_REACH, inner, sin, cos);
+    const right = this.deep;
+    return left <= 0 && right <= 0 ? 0 : left > right ? -1 : 1;
+  }
+
+  private found(into: number, outX: number, outZ: number, lx: number, lz: number): void {
+    this.deep = into;
+    this.outX = outX;
+    this.outZ = outZ;
+    this.shoveAtX = lx;
+    this.shoveAtZ = lz;
   }
 
   private collide(dt: number, rules: boolean): void {

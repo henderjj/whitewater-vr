@@ -13,6 +13,7 @@ import {
   createPaddle,
   LOWER_HAND_MAX,
   LOWER_HAND_MIN,
+  PADDLE_LENGTH,
   PaddleHands,
   type PaddleState,
   type Side,
@@ -33,6 +34,9 @@ const SEND_HZ = 45;
 const STALE_MS = 350;
 const STALE_MOST_MS = 2000;
 const BUZZ_MS = 45;
+/** A drawn paddle stops at a rock or a bank: how far it may be moved and tipped back from where the hands have it, m at the blade. */
+const STOP_MOVE = 0.1;
+const STOP_TIP = 0.12;
 /** The pitch of a scripted glove, so its cuff lies level. */
 const GLOVE_PITCH = 0.9;
 
@@ -59,6 +63,8 @@ export const paddling = {
   outside: false,
   /** Test: a push of the thumbstick, -1 (left) to 1 (right). */
   stick: 0,
+  /** Each paddle has just met the canoe's side, as drawn. */
+  tapped: { bow: false, stern: false } as Record<Seat, boolean>,
   /** Where this player's scripted hands are, for drawing them on the flat page. */
   pose: null as AvatarPose | null,
 };
@@ -95,6 +101,8 @@ export class PaddleSystem extends createSystem({}) {
   private readonly buffer = new ArrayBuffer(PADDLE_PACKET_BYTES);
   private sinceSent = 0;
   private sinceBuzz = 0;
+  /** How far each drawn paddle is held back by something solid. */
+  private readonly back: Record<Seat, Vector3> = { bow: new Vector3(), stern: new Vector3() };
   private readonly quat = new Quaternion();
   private readonly scale = new Vector3();
   private readonly pos = new Vector3();
@@ -159,9 +167,11 @@ export class PaddleSystem extends createSystem({}) {
       },
       blade: (seat: Seat) => {
         const b = game.sim.crew[seat].blade;
-        return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z };
+        return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z, shove: b.shove, into: b.into };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
+      /** Which side of the hull this player's blade is on, and whether it is against it. */
+      hull: () => ({ where: this.hands[game.mySeat].guard.where, touching: this.hands[game.mySeat].guard.touching }),
       /** Along the T-grip and across the blade, as drawn. */
       wide: (seat: Seat) => this.wide[seat].toArray(),
       computer: () => ({
@@ -230,6 +240,8 @@ export class PaddleSystem extends createSystem({}) {
     else this.compute(theirs, dt);
     crewWork.hauling = paddling.hauling || crewWork.hauling;
 
+    this.stopAtSolid('bow', dt);
+    this.stopAtSolid('stern', dt);
     this.drawPaddle('bow', dt, sim.crew.bow.blade.kind);
     this.drawPaddle('stern', dt, sim.crew.stern.blade.kind);
     this.feel(mine, immersive, dt);
@@ -270,6 +282,7 @@ export class PaddleSystem extends createSystem({}) {
     const { fists, turns } = this;
     hands.update(me.paddle, left ? fists.left : null, right ? fists.right : null, seat, dt, turns.left, turns.right);
     this.turned[seat] = hands;
+    paddling.tapped[seat] = hands.guard.met;
     for (const side of SIDES) {
       if (this.holding[side]) handUse[side] = hands.top === side ? 'paddle-top' : 'paddle-low';
       else if (handUse[side] === 'paddle-top' || handUse[side] === 'paddle-low') handUse[side] = null;
@@ -337,7 +350,11 @@ export class PaddleSystem extends createSystem({}) {
     this.turned[seat] = null;
     this.hands[seat].top = arm.topHand;
     this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
-    copyPaddle(paddle, paddling.drawn[seat]);
+    const drawn = paddling.drawn[seat];
+    copyPaddle(paddle, drawn);
+    const { guard } = this.hands[seat];
+    if (drawn.held) guard.update(drawn, dt);
+    paddling.tapped[seat] = drawn.held && guard.met;
   }
 
   // --- The crewmate ---
@@ -416,6 +433,7 @@ export class PaddleSystem extends createSystem({}) {
       crew.lean = 0;
     }
     const drawn = paddling.drawn[seat];
+    paddling.tapped[seat] = false;
     if (!netLink.haveRemote) {
       stowPaddle(drawn, seat);
       return;
@@ -431,6 +449,7 @@ export class PaddleSystem extends createSystem({}) {
     const { drawFists, drawTurns } = this;
     this.drawHands.update(drawn, left ? drawFists.left : null, right ? drawFists.right : null, seat, dt, drawTurns.left, drawTurns.right);
     this.turned[seat] = this.drawHands;
+    paddling.tapped[seat] = this.drawHands.guard.met;
   }
 
   private fistOfPose(p: PoseSample, side: Side): void {
@@ -470,6 +489,32 @@ export class PaddleSystem extends createSystem({}) {
 
   private nearest(hand: Vector3): Seat {
     return Math.abs(hand.z - SEAT_Z.bow) < Math.abs(hand.z - SEAT_Z.stern) ? 'bow' : 'stern';
+  }
+
+  /**
+   * The drawn paddle stops at the rock or bank the hands have pushed it into,
+   * as far as the gloves can be off the hands: half by moving it, half by
+   * tipping it. The simulation keeps the hands' own paddle, which is how it
+   * knows how hard they push.
+   */
+  private stopAtSolid(seat: Seat, dt: number): void {
+    const p = paddling.drawn[seat];
+    const { blade } = game.sim.crew[seat];
+    const back = this.back[seat];
+    const k = p.held ? Math.min(1, dt * 25) : 1;
+    const half = p.held ? blade.into / 2 : 0;
+    back.x += (blade.awayX * half - back.x) * k;
+    back.z += (blade.awayZ * half - back.z) * k;
+    const l = back.length();
+    if (l < 1e-4) return;
+    const move = Math.min(1, STOP_MOVE / l);
+    const tip = Math.min(1, STOP_TIP / l) / PADDLE_LENGTH;
+    p.grip.x += back.x * move;
+    p.grip.z += back.z * move;
+    this.up.set(p.dir.x + back.x * tip, p.dir.y, p.dir.z + back.z * tip).normalize();
+    p.dir.x = this.up.x;
+    p.dir.y = this.up.y;
+    p.dir.z = this.up.z;
   }
 
   private drawPaddle(seat: Seat, dt: number, kind: string): void {
@@ -522,12 +567,15 @@ export class PaddleSystem extends createSystem({}) {
     if (awayFrom(face, p.grip, this.shoulder) < 0) target.negate();
   }
 
-  /** The controllers hum with the water's push on the blade, and knock as it goes in. */
+  /** The controllers hum with the push on the blade, and knock as it goes in or meets something solid. */
   private feel(seat: Seat, immersive: boolean, dt: number): void {
     this.sinceBuzz += dt * 1000;
     const blade = game.sim.crew[seat].blade;
-    if (!immersive || (!blade.caught && this.sinceBuzz < BUZZ_MS)) return;
-    const strength = blade.caught ? 0.5 : blade.strength * 0.4;
+    const tapped = paddling.tapped[seat];
+    if (!immersive || (!blade.caught && !blade.struck && !tapped && this.sinceBuzz < BUZZ_MS)) return;
+    // Stone and earth are felt harder than water, and the canoe's side as a light tap.
+    const hum = blade.shove > 0 ? blade.strength * 0.7 : blade.strength * 0.4;
+    const strength = blade.struck ? 0.8 : blade.caught ? 0.5 : tapped ? Math.max(0.3, hum) : hum;
     if (strength < 0.05) return;
     this.sinceBuzz = 0;
     for (const side of SIDES) {

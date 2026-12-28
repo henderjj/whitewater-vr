@@ -1,6 +1,6 @@
 import { type BufferGeometry, Group, Mesh, MeshLambertMaterial } from '@iwsdk/core';
 import { rng } from '../sim/random.js';
-import { type BankKind, createWater, type Located, type River } from '../sim/river.js';
+import { type BankKind, createWater, type Located, type River, ROCK_WIDE, rockHeight, shoreHeight } from '../sim/river.js';
 import { MeshWriter } from './mesh-writer.js';
 import { POLE_HIGH } from './river-props.js';
 
@@ -67,9 +67,9 @@ function hash(x: number, z: number): number {
 
 /** The land's height above the medium-water surface, `d` m from the water's edge. */
 export function landHeight(kind: BankKind, d: number, x: number, z: number): number {
-  if (d <= 0) return d * 0.55;
+  if (d <= 0) return shoreHeight(d);
   const bumps = noise(x * 0.11, z * 0.11) * 0.6 + noise(x * 0.031, z * 0.031);
-  const beach = 0.24 * Math.min(d, 2.2);
+  const beach = shoreHeight(d);
   if (kind === 'canyon') {
     // A little ledge of fallen stone, then the wall, then a rough top.
     const wall = clamp01((d - 2.2) / 5.5);
@@ -157,7 +157,7 @@ function strips(river: River, writerAt: WriterAt): void {
     const ys = new Float32Array((rows + 1) * cols);
     const zs = new Float32Array((rows + 1) * cols);
     // The banks stay where they are when the water rises: measured from the medium-water edge.
-    const shift = river.rise / 0.55 / 2;
+    const shift = river.bankShift;
     for (let r = 0; r <= rows; r++) {
       const s = Math.min(river.length, r * step);
       for (let c = 0; c < cols; c++) {
@@ -279,11 +279,11 @@ function rocks(river: River, writerAt: WriterAt): void {
       river.toWorld(f.s, f.n, p);
       const level = river.elev[Math.min(river.length, Math.round(f.s))];
       const top = level - river.rise + f.top;
-      const height = Math.max(0.9, f.r * 0.85);
+      const height = rockHeight(f.r);
       const dry = level + 0.13;
       const color = (h: number, y: number) =>
         y < dry ? COLORS.rockDark : h > 0.72 && f.top > 0.75 ? COLORS.moss : h > 0.3 ? COLORS.rockLight : COLORS.rock;
-      writerAt(f.s).blob(p.x, top - height, p.z, f.r * 1.06, height, f.r * 1.06, 0.09, random, color, true);
+      writerAt(f.s).blob(p.x, top - height, p.z, f.r * ROCK_WIDE, height, f.r * ROCK_WIDE, 0.09, random, color, true);
       // A smaller stone or two leaning on it.
       if (f.top > 0.3) {
         for (let k = 0; k < 2; k++) {

@@ -6,7 +6,7 @@
  */
 
 import { HAND_REACH, restingShoulder } from './body.js';
-import { SEAT_Z, type Seat, WATERLINE } from './canoe.js';
+import { hullHalfWidth, SEAT_Z, type Seat, WATERLINE } from './canoe.js';
 import { PADDLE_LENGTH, type Side, type StrokeKind, type Vec3 } from './paddle.js';
 
 export type ScriptKind = Exclude<StrokeKind, 'none'> | 'rest';
@@ -131,7 +131,8 @@ export class StrokeArm {
         g.z = z0 + 1.0;
         // Turning the blade out to its own side swings the bow that way.
         g.x = (0.28 + 1.12 * Math.tan(0.2 + 0.45 * this.steer * m)) * m;
-        g.x = Math.max(0.42, g.x * m) * m;
+        // Outside the hull, which is still wide behind the bow seat.
+        g.x = Math.max(0.42, hullHalfWidth(g.z) + 0.14, g.x * m) * m;
         deep = WATERLINE - 0.36;
         break;
       default:

@@ -211,6 +211,7 @@ export class GameMenuSystem extends createSystem({}) {
     press('menu-recentre', () => seatView.recentre());
     // Practice shortcuts: one per feature, straight to the situation a headset check needs.
     press('menu-eddy', () => askRun('eddy'));
+    press('menu-bank', () => askRun('bank'));
     press('menu-pin', () => askRun('pin'));
     press('menu-fall', () => askRun('fall'));
     press('menu-fill', () => askRun('fill'));

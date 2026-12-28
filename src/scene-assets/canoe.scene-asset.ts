@@ -8,7 +8,8 @@ import {
   MeshLambertMaterial,
   TorusGeometry,
 } from '@iwsdk/core';
-import { gunwaleHeight, HALF_LENGTH, hullHalfWidth, SEAT_HEIGHT, SEAT_Z, SEATS } from '../sim/canoe.js';
+import { bailerHome, HANDLE_THICK, JUG_FOOT, JUG_FOOT_RADIUS, JUG_RIM, JUG_RIM_RADIUS, PEG_DROP, PEG_RADIUS } from '../sim/bailer.js';
+import { gunwaleHeight, HALF_LENGTH, hullHalfWidth, SEAT_FRAME, SEAT_HEIGHT, SEAT_Z, SEATS, THWARTS } from '../sim/canoe.js';
 import { BLADE_LENGTH, PADDLE_LENGTH } from '../sim/paddle.js';
 import { mergeParts, type Part, shade } from './lowpoly.js';
 import { MeshWriter } from './mesh-writer.js';
@@ -98,14 +99,16 @@ function hullGeometry(color: number): BufferGeometry {
     const half = hullHalfWidth(z) - 0.02;
     w.log(-half, y, z, half, y, z, r, r, 6, hex);
   };
-  across(0.02, gunwaleHeight(0) - 0.02, 0.026, WOOD_DARK);
-  across(-0.62, gunwaleHeight(0.62) - 0.02, 0.022, WOOD);
-  across(0.72, gunwaleHeight(0.72) - 0.02, 0.022, WOOD);
+  THWARTS.forEach(([z, r], i) => across(z, gunwaleHeight(z) - 0.02, r, i === 0 ? WOOD_DARK : WOOD));
   for (const seat of SEATS) {
-    const z = SEAT_Z[seat] + 0.09;
+    const z = SEAT_Z[seat] + SEAT_FRAME.back;
     for (const dz of [-0.15, 0.15]) across(z + dz, SEAT_HEIGHT - 0.012, 0.02, WOOD_DARK);
     const half = Math.min(hullHalfWidth(z - 0.15), hullHalfWidth(z + 0.15)) - 0.08;
     w.box(-half, SEAT_HEIGHT - 0.01, z - 0.15, half, SEAT_HEIGHT + 0.014, z + 0.15, CANE);
+    // The peg the bailer hangs on, out from the hull and through under its handle.
+    const home = bailerHome(seat, { x: 0, y: 0, z: 0 });
+    const y = home.y - PEG_DROP;
+    w.log(-(hullHalfWidth(home.z) - SKIN / 2), y, home.z, home.x + 0.035, y, home.z, PEG_RADIUS, PEG_RADIUS, 6, WOOD_DARK, true);
   }
   // Little decks at both ends, with a carrying handle.
   for (const end of [1, -1]) {
@@ -243,7 +246,12 @@ export function createBailer(): Mesh {
   const sides = 12;
   const bands = [jug, shade(jug, 1.08), shade(jug, 0.72)];
   w.loft(
-    [ringUp(-0.195, 0.068, sides), ringUp(-0.06, 0.086, sides), ringUp(-0.06, 0.078, sides), ringUp(-0.185, 0.061, sides)],
+    [
+      ringUp(-JUG_FOOT, JUG_FOOT_RADIUS, sides),
+      ringUp(-JUG_RIM, JUG_RIM_RADIUS, sides),
+      ringUp(-0.06, 0.078, sides),
+      ringUp(-0.185, 0.061, sides),
+    ],
     (i) => bands[i],
   );
   // The handle grows out of the wall on both sides.
@@ -255,7 +263,7 @@ export function createBailer(): Mesh {
     arch.push(
       Array.from({ length: 6 }, (_, j): [number, number, number] => {
         const b = (j / 6) * Math.PI * 2;
-        const out = Math.sin(b) * 0.009;
+        const out = Math.sin(b) * HANDLE_THICK;
         return [-Math.cos(b) * 0.011, y + Math.sin(a) * out, z + Math.cos(a) * out];
       }),
     );

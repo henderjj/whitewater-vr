@@ -5,6 +5,7 @@ import { settings } from '../settings.js';
 import { type Seat, SEATS, WATERLINE } from '../sim/canoe.js';
 import { frameDelta } from '../sim/frame-clock.js';
 import { rng } from '../sim/random.js';
+import { paddling } from './paddle-system.js';
 import { splashes } from './splash.js';
 
 /**
@@ -31,8 +32,10 @@ export class SoundSystem extends createSystem({}) {
   private readonly scale = new Vector3();
   private readonly forward = new Vector3();
   private readonly up = new Vector3();
+  /** Until each paddle may knock again, s. */
+  private readonly knockWait = { bow: 0, stern: 0 };
   /** One-shot sounds played, for the tests. */
-  private played = { catch: 0, exit: 0, hit: 0, splash: 0 };
+  private played = { catch: 0, exit: 0, hit: 0, splash: 0, knock: 0 };
 
   init(): void {
     const start = () => this.start();
@@ -146,6 +149,16 @@ export class SoundSystem extends createSystem({}) {
       }
       if (b.caught) this.shot('catch', panner, 900, 2600, 0.16, 0.5);
       if (b.left) this.shot('exit', panner, 1500, 700, 0.12, 0.22);
+      // Wood on stone, and a softer tap on the canoe's own side.
+      this.knockWait[seat] -= dt;
+      if ((b.struck || paddling.tapped[seat]) && this.knockWait[seat] <= 0) {
+        this.knockWait[seat] = 0.3;
+        panner.positionX.value = b.x;
+        panner.positionY.value = WATERLINE;
+        panner.positionZ.value = b.z;
+        if (b.struck) this.shot('knock', panner, 420, 170, 0.09, 0.9);
+        else this.shot('knock', panner, 520, 300, 0.05, 0.25);
+      }
     }
     if (sim.happened.hit > 0.5 && this.hitWait <= 0) {
       this.hitWait = 0.35;
@@ -201,7 +214,7 @@ export class SoundSystem extends createSystem({}) {
 
   /** A burst of filtered noise whose pitch slides from one note to another. */
   private shot(
-    what: 'catch' | 'exit' | 'hit' | 'splash',
+    what: 'catch' | 'exit' | 'hit' | 'splash' | 'knock',
     to: AudioNode,
     from: number,
     until: number,

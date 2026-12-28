@@ -5,7 +5,7 @@ import { crewPresence } from '../net/crew-presence.js';
 import { PacketType } from '../net/pose-codec.js';
 import { saveSettings, settings } from '../settings.js';
 import { otherSeat, type Seat } from '../sim/canoe.js';
-import { WATER_FULL } from '../sim/canoe-sim.js';
+import { SHOVE_MOST, WATER_FULL } from '../sim/canoe-sim.js';
 import { frameDelta } from '../sim/frame-clock.js';
 import { BAIL_RATE } from '../sim/paddler-ai.js';
 import { Reconciler } from '../sim/reconcile.js';
@@ -23,7 +23,7 @@ const PHASES: readonly Phase[] = ['ready', 'running', 'capsized', 'finished'];
 const BEST_KEY = 'whitewater.best.';
 
 /** What the menu, the keyboard and the tests can ask for. The host does it; a guest's page asks the host. */
-export type Ask = 'restart' | 'config' | 'eddy' | 'pin' | 'fall' | 'fill' | 'capsize' | 'bail' | 'pack';
+export type Ask = 'restart' | 'config' | 'eddy' | 'bank' | 'pin' | 'fall' | 'fill' | 'capsize' | 'bail' | 'pack';
 
 let active: RunSystem | null = null;
 
@@ -280,6 +280,9 @@ export class RunSystem extends createSystem({}) {
         if (run.phase === 'ready') run.phase = 'running';
         run.jumpTo(run.checkpoint + 1 < river.checkpoints.length ? run.checkpoint + 1 : 0, sim);
         break;
+      case 'bank':
+        this.besideBank();
+        break;
       case 'pin':
         if (!this.pinOnRock()) return;
         break;
@@ -305,6 +308,18 @@ export class RunSystem extends createSystem({}) {
     }
     this.say(`practice: ${what}`);
     this.sendRun();
+  }
+
+  /** Practice: still, alongside the right bank, near enough to shove off it. */
+  private besideBank(): void {
+    const { sim, run, river } = game;
+    game.practised = true;
+    game.moored = false;
+    if (run.phase !== 'running') run.phase = 'running';
+    const s = Math.min(river.spec.finish - 10, Math.max(river.spec.start + 5, sim.s));
+    const at = { x: 0, z: 0 };
+    river.toWorld(s, river.halfAt(s) - 1, at);
+    sim.reset(at.x, at.z, river.headingAt(s));
   }
 
   /** Practice: broadside on the first rock that stands out of the water. */
@@ -536,8 +551,8 @@ export class RunSystem extends createSystem({}) {
   }
 }
 
-const pushes = (blade: { kind: string; strength: number }): boolean =>
-  blade.strength > 0.25 && blade.kind !== 'hold' && blade.kind !== 'rudder' && blade.kind !== 'none';
+const pushes = (blade: { kind: string; strength: number; shove: number }): boolean =>
+  blade.shove > SHOVE_MOST * 0.4 || (blade.strength > 0.25 && blade.kind !== 'hold' && blade.kind !== 'rudder' && blade.kind !== 'none');
 
 function copyList(from: unknown, to: number[]): void {
   if (!Array.isArray(from)) return;
