@@ -159,7 +159,7 @@ export class PaddleSystem extends createSystem({}) {
       },
       blade: (seat: Seat) => {
         const b = game.sim.crew[seat].blade;
-        return { kind: b.kind, under: b.under, strength: b.strength, strokes: b.strokes, x: b.x, z: b.z };
+        return { kind: b.kind, under: b.under, strength: b.strength, bite: b.bite, strokes: b.strokes, x: b.x, z: b.z };
       },
       paddle: (seat: Seat) => JSON.parse(JSON.stringify(paddling.drawn[seat])) as PaddleState,
       /** Along the T-grip and across the blade, as drawn. */
@@ -269,6 +269,7 @@ export class PaddleSystem extends createSystem({}) {
     const hands = this.hands[seat];
     const { fists, turns } = this;
     hands.update(me.paddle, left ? fists.left : null, right ? fists.right : null, seat, dt, turns.left, turns.right);
+    me.paddle.angled = me.paddle.held && settings.blade === 'real';
     this.turned[seat] = hands;
     for (const side of SIDES) {
       if (this.holding[side]) handUse[side] = hands.top === side ? 'paddle-top' : 'paddle-low';
@@ -337,6 +338,7 @@ export class PaddleSystem extends createSystem({}) {
     this.turned[seat] = null;
     this.hands[seat].top = arm.topHand;
     this.hands[seat].update(paddle, busy ? null : left, busy ? null : right, seat, dt);
+    paddle.angled = false;
     copyPaddle(paddle, paddling.drawn[seat]);
   }
 
@@ -670,9 +672,11 @@ function choreOf(computer: ComputerPaddler): Chore {
 export function copyPaddle(from: PaddleState, to: PaddleState): void {
   to.held = from.held;
   to.power = from.power;
+  to.angled = from.angled;
   copyVec(from.grip, to.grip);
   copyVec(from.dir, to.dir);
   copyVec(from.vel, to.vel);
+  copyVec(from.wide, to.wide);
 }
 
 function copyVec(from: Vec3, to: Vec3): void {

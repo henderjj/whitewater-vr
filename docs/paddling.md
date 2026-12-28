@@ -6,7 +6,7 @@ Two people move one canoe, and only their strokes move it. This note says how a 
 
 Squeeze both grips to take the paddle. The higher hand holds the T-grip and the lower one sets which way the shaft points. The paddle is one rigid stick 1.45 m long: if the real hands drift apart it keeps its length and the gloves stay on it. To change sides, lift it over the boat and raise the other hand (it must rise 10 cm above the first, so a wobble doesn't swap them). Letting go with both hands clips it to the right gunwale; one hand alone paddles at 40 % strength.
 
-**Turning the blade.** The top hand turns the paddle about its shaft, degree for degree, as a real T-grip does. The T lies square to both the shaft and the way the knuckles point. With the palm over the top that is simply along the fist, and it still works with the fist upright, which is how a controller is often held; the glove is then drawn palm down on the T with the knuckles the same way. When the knuckles point straight down the shaft the hand says nothing about the turn, so the blade stays as it was. One hand alone carries the whole paddle round with it, from however it lay when the other hand let go. Taking a stowed paddle with one hand takes the shaft if the fist is upright and the T-grip if it is flat. The turn is for the eye: the push still comes from how the blade moves, whatever way it faces. Code: `PaddleHands` in `src/sim/paddle.ts`, with the fist's axes in `src/sim/fist.ts`. The crewmate's page works it out from the same hand poses, so nothing more is sent; scripted paddlers put their palm on the T so theirs reads the same way.
+**Turning the blade.** The top hand turns the paddle about its shaft, degree for degree, as a real T-grip does. The T lies square to both the shaft and the way the knuckles point. With the palm over the top that is simply along the fist, and it still works with the fist upright, which is how a controller is often held; the glove is then drawn palm down on the T with the knuckles the same way. When the knuckles point straight down the shaft the hand says nothing about the turn, so the blade stays as it was. One hand alone carries the whole paddle round with it, from however it lay when the other hand let go. Taking a stowed paddle with one hand takes the shaft if the fist is upright and the T-grip if it is flat. How it is turned decides how much of the push it gets ([below](#the-blades-angle)). Code: `PaddleHands` in `src/sim/paddle.ts`, with the fist's axes in `src/sim/fist.ts`. The crewmate's page works it out from the same hand poses, so nothing more is sent for the drawing; scripted paddlers put their palm on the T so theirs reads the same way.
 
 | Stroke | How | What it does |
 | --- | --- | --- |
@@ -33,6 +33,28 @@ The water is forgiving on purpose (design decision, [decisions.md](decisions.md)
 - Forward strokes turn her a quarter less than they would for real, and draws, prys and rudders a fifth more, so a new pair goes roughly straight and can still steer.
 
 Two paddlers at an easy pace reach about 2 m/s on still water. The controllers hum with the push and knock as the blade goes in.
+
+### The blade's angle
+
+A blade pushes when its flat side meets the water. Turned edge-on, it slips through. **Blade angle** in the game menu says whether that matters: **Counts** (the default) or **Doesn't count**, where a blade pulls the same whichever way it faces. Also `?blade=real` or `?blade=easy`. It is each player's own choice, for their own paddle.
+
+| The blade is turned from square by | Its share of the push |
+| --- | --- |
+| up to 33 degrees | all of it |
+| 45 degrees | 87 % |
+| 60 degrees | 63 % |
+| 75 degrees | 35 % |
+| 90 degrees (edge-on) | 5 % |
+
+- Square means facing the way the blade moves through the water. A forward or back stroke wants the T-grip across the canoe, and a draw or pry wants it along the canoe. A blade held still brakes only if it faces the water going by. A rudder steers only if it trails on its edge rather than lying flat.
+- Only the turn about the shaft counts, not how the shaft slants, which changes all through a good stroke.
+- The angle changes how hard the blade pushes, not which way: the push is still straight against the pull. Slanting the blade doesn't slide the canoe sideways.
+- Slicing the blade forward edge-on under the water, ready for the next stroke, now costs next to nothing, as it does for real.
+- The hum in the controllers follows the push, so a slipping blade goes quiet. After about 1.2 seconds of pulling edge-on, a tip says to turn the top hand.
+- Shoving off a rock works at any angle.
+- Scripted paddlers (the computer, the practice crewmate, the keyboard) always hold their blades square, so it never affects them.
+
+Code: `squareness` in `src/sim/paddle.ts`, `EdgeWatch` in `src/sim/tips.ts`. In a crew, each paddle packet carries which way the blade is turned and whether that counts, so both pages work out the same push.
 
 ## The two seats
 
@@ -66,7 +88,7 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 
 ## Checks
 
-`test/paddle-turn.test.ts` checks the blade turns with the hands, and the headset test turns the top hand and watches the blade. `test/stroke-reach.test.ts` checks scripted hands stay within an arm's reach through every stroke and change of sides. `test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
+`test/paddle-turn.test.ts` checks the blade turns with the hands, and the headset test turns the top hand and watches the blade. `test/blade-angle.test.ts` checks how the push falls as the blade turns, for each kind of stroke, and the headset test holds a blade edge-on and tries both menu choices. `test/stroke-reach.test.ts` checks scripted hands stay within an arm's reach through every stroke and change of sides. `test/paddling.test.ts` checks each stroke does what the table says, that opposite sides go nearly straight, that 36 and 72 frames a second agree, that one lean is safe and two are not, and what the computer paddler does. `test/mate-aim.test.ts` checks which looks count, that she keeps within 10 degrees of straight against weak, slow and crooked strokes on either side from either seat (the worst of them used to turn her 95 degrees in 20 s), and that a player who only paddles forward, backs off rocks and looks down a good line finishes Willow Run and Granite Creek with a medal. The headset test takes the paddle with both grips and paddles off with real controller movement. The network test checks either player's strokes move the shared canoe.
 
 ## Headset check
 
@@ -77,4 +99,6 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 4. Turn both ways with draws and prys, then stop by holding the blade still. Aim: straight, turn and stop within five minutes of first trying.
 5. Paddle forward on one side only, looking ahead: she should run straight. Then look at a point on the shore to one side and keep paddling: she should come round to it and hold it. Glance about: she should not follow. Push a thumbstick while looking ahead: she should turn that way until you let go.
 6. Say whether looking ever turned her when you didn't mean it to, or was too slow to; the rest time, 0.7 s, is easy to change.
-7. Say whether your shoulders are tired after ten minutes, and whether the vibration feels like water.
+7. Paddle forward, then turn your top hand a quarter turn and pull again: the blade should slip through, the hum should fade and a tip should say why. Do the same with **Blade angle: Doesn't count** in the menu: it should pull as before.
+8. With **Counts** on, paddle for a few minutes without thinking about the angle. Say whether good strokes ever felt weak, or the tip came up when you were holding the paddle sensibly.
+9. Say whether your shoulders are tired after ten minutes, and whether the vibration feels like water.

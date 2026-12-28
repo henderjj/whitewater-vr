@@ -33,6 +33,15 @@ export const LIVE_ITEMS: readonly LiveItem[] = [
     current: (s) => s.grip,
   },
   {
+    key: 'blade',
+    label: 'Blade angle',
+    options: [
+      ['real', 'Counts'],
+      ['easy', "Doesn't count"],
+    ],
+    current: (s) => s.blade,
+  },
+  {
     key: 'mate',
     label: 'Computer aims',
     options: [

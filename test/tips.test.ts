@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CanoeSim, WATER_FULL } from '../src/sim/canoe-sim.js';
 import { River } from '../src/sim/river.js';
 import { riverById } from '../src/sim/rivers.js';
-import { Lessons, LESSONS, TIP_WATER, tipFor, type TipState } from '../src/sim/tips.js';
+import { EdgeWatch, Lessons, LESSONS, TIP_WATER, tipFor, type TipState } from '../src/sim/tips.js';
 
 function state(over: Partial<TipState> = {}): TipState {
   return {
@@ -14,6 +14,7 @@ function state(over: Partial<TipState> = {}): TipState {
     keys: false,
     solo: true,
     mate: 'look',
+    edgeOn: false,
     ...over,
   };
 }
@@ -34,6 +35,21 @@ describe('tips', () => {
     expect(tipFor(t, new Lessons())).toContain('crewmate is in the water');
     t.sim.overboard = 'bow';
     expect(tipFor(t, new Lessons())).toContain('pulling you in');
+  });
+
+  it('say so when strokes keep slipping through edge-on, until one bites', () => {
+    const edge = new EdgeWatch();
+    edge.watch('forward', 0.1, 0.8);
+    expect(edge.on).toBe(false);
+    // Slicing it forward again edge-on is how it should be done.
+    edge.watch('back', 0.05, 0.6);
+    edge.watch('forward', 0.1, 0.8);
+    expect(edge.on).toBe(true);
+    expect(tipFor(state({ edgeOn: true }), new Lessons())).toContain('edge-on');
+    edge.watch('forward', 0.9, 0.7);
+    expect(edge.on).toBe(false);
+    for (let i = 0; i < 20; i++) edge.watch('back', 0.05, 0.5);
+    expect(edge.on).toBe(false);
   });
 
   it('come well before the canoe swamps', () => {

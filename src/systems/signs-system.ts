@@ -5,7 +5,7 @@ import { settings } from '../settings.js';
 import { gunwaleHeight, SEAT_Z, type Seat, SEATS } from '../sim/canoe.js';
 import { frameDelta } from '../sim/frame-clock.js';
 import { clockText, type RunResult } from '../sim/run.js';
-import { Lessons, tipFor, type TipState } from '../sim/tips.js';
+import { EdgeWatch, Lessons, tipFor, type TipState } from '../sim/tips.js';
 import { drawSignBackground, FloatingSign } from './floating-sign.js';
 import { netLink } from './net-system.js';
 import { paddling } from './paddle-system.js';
@@ -42,6 +42,7 @@ export class SignsSystem extends createSystem({}) {
   private result!: FloatingSign;
   private resultShown: RunResult | null = null;
   private readonly lessons = new Lessons();
+  private readonly edge = new EdgeWatch();
   private gen = -1;
   private readonly state: TipState = {
     sim: game.sim,
@@ -52,6 +53,7 @@ export class SignsSystem extends createSystem({}) {
     keys: false,
     solo: true,
     mate: 'look',
+    edgeOn: false,
   };
 
   init(): void {
@@ -160,6 +162,8 @@ export class SignsSystem extends createSystem({}) {
     s.mate = settings.mate;
     const blade = sim.crew[game.mySeat].blade;
     this.lessons.watch(blade.kind, blade.strength, dt);
+    this.edge.watch(blade.kind, blade.bite, dt);
+    s.edgeOn = this.edge.on;
     const quiet = !playing || crewPresence.paused || !settings.tips || game.darkness > 0.5;
     const want = quiet ? '' : tipFor(s, this.lessons);
     if (want !== this.tipWanted) {

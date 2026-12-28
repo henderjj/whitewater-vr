@@ -736,6 +736,34 @@ async function main() {
     `${strokes} strokes: ${going.speed.toFixed(2)} m/s, ${(going.s - before.s).toFixed(1)} m down the river`,
   );
   check('The computer paddler joins in on the other side', mate?.kind === 'forward' && mate.side === 'left', JSON.stringify(mate));
+
+  // 4b. The blade's angle counts: edge-on it slips through the water, unless the player turns that off.
+  await strokeTo([0.62, 0.45, SEAT.z - 0.6], 0.3);
+  turnTop(90);
+  await waitFor('the blade to turn edge-on', () => degreesFrom(wide(), straight) > 80, 8000).catch(() => null);
+  await strokeTo([0.62, -0.32, SEAT.z - 0.5], 0.3);
+  const bite = () => evalInApp(`window.__paddle.blade('${seat}')`);
+  const bites = (what, ok) =>
+    waitFor(
+      what,
+      () => {
+        const b = bite();
+        return b.under > 0.5 && ok(b.bite) && b;
+      },
+      10000,
+    ).catch(() => ({ missed: what, ...bite() }));
+  const slipping = await bites('the edge-on blade to slip', (v) => v < 0.35);
+  evalInApp('window.__gameMenu.click("row-blade-1")');
+  const forgiving = await bites('it to pull whichever way it faces', (v) => v === 1);
+  evalInApp('window.__gameMenu.click("row-blade-0")');
+  const counting = await bites('the angle to count again', (v) => v < 0.35);
+  check(
+    'A blade turned edge-on slips through the water, unless the menu says its angle does not count',
+    !slipping.missed && !forgiving.missed && !counting.missed,
+    JSON.stringify([slipping, forgiving, counting]),
+  );
+  turnTop(0);
+
   squeeze('left', 0);
   squeeze('right', 0);
   await sleep(500);

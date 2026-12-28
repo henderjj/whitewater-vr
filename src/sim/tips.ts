@@ -23,6 +23,8 @@ export interface TipState {
   solo: boolean;
   /** How the player tells it where to go. */
   mate: SteerBy;
+  /** Their blade keeps slipping through edge-on (EdgeWatch). */
+  edgeOn: boolean;
 }
 
 /** The lessons on the lake, each done when the player has done it. */
@@ -63,6 +65,25 @@ export class Lessons {
   }
 }
 
+/** Notices strokes wasted on a blade that is edge-on, so the player can be told. */
+export class EdgeWatch {
+  /** The player should be told. */
+  on = false;
+  private slipped = 0;
+
+  /** Watch the player's blade. Slicing it forward through the water edge-on is good technique, so back strokes don't count. */
+  watch(kind: string, bite: number, dt: number): void {
+    const pulling = kind === 'forward' || kind === 'draw' || kind === 'pry';
+    if (pulling && bite < 0.5) this.slipped = Math.min(SLIPPED_SECONDS, this.slipped + dt);
+    else this.slipped = Math.max(0, this.slipped - dt * (pulling ? 2 : 0.1));
+    if (this.slipped >= SLIPPED_SECONDS) this.on = true;
+    else if (this.slipped === 0) this.on = false;
+  }
+}
+
+/** Seconds of pulling edge-on, about two strokes, before anything is said. */
+const SLIPPED_SECONDS = 1.2;
+
 /** Forward strokes, blade in the water, before the tip about steering the computer paddler makes way, s. */
 const STEERING_SECONDS = 4;
 
@@ -83,8 +104,11 @@ const LESSON_WORDS: Readonly<Record<Lesson, readonly [hands: string, keys: strin
     'Forward stroke: reach ahead, put the blade in, pull it back past your hip',
     'Forward stroke: hold D (right side) or A (left side)',
   ],
-  draw: ['Turn: reach out to the side and pull the blade in towards you', 'Turn: hold E or Q to draw the blade in towards you'],
-  pry: ['The other way: blade in beside you, then push it away', 'The other way: hold C or Z to push the blade away'],
+  draw: ['Turn: reach out to the side, turn the blade to face you and pull it in', 'Turn: hold E or Q to draw the blade in towards you'],
+  pry: [
+    'The other way: blade in beside you, its flat side to the canoe, then push it away',
+    'The other way: hold C or Z to push the blade away',
+  ],
   hold: ['Brake: hold the blade still in the water', 'Brake: hold Space'],
 };
 
@@ -109,6 +133,7 @@ export function tipFor(t: TipState, lessons: Lessons): string {
       : 'Taking on water: take the yellow jug by your left hip, scoop low, tip it over the side';
   }
   if (t.moored && !t.keys && !sim.crew[t.mine].paddle.held) return 'Squeeze both grips to take your paddle';
+  if (t.edgeOn && !t.keys) return 'The blade is slipping through edge-on: turn your top hand until its flat side faces the way you pull';
   if (t.lake && t.solo && lessons.steering) return STEERING_WORDS[t.mate][t.keys ? 1 : 0];
   const lesson = t.lake || t.moored ? lessons.current : null;
   if (lesson && (t.lake || lesson === 'forward')) return LESSON_WORDS[lesson][t.keys ? 1 : 0];
