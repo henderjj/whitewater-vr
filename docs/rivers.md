@@ -54,7 +54,7 @@ The host decides all of these ([networking.md](networking.md)).
 ## Adding a river
 
 1. Add a `RiverSpec` to `src/sim/rivers.ts`: `stretches` end to end (length, turn, width, current, drop, bank kind), then `features`, `gates` and `packs` by station `s` (metres downstream) and `n` (metres right of the centre).
-2. Leave a way through: 2.4 m clear of rocks is easy, 1.5 m is hard. Put an eddy before and after anything likely to tip a crew.
+2. Leave a way through: 2.4 m clear of rocks is easy, 1.5 m is hard. Put an eddy before and after anything likely to tip a crew. Don't end an eddy less than 18 m above a gate on the same side: crews line up early, the bow goes into the still water and she is spun to face upstream (`test/line-up.test.ts`).
 3. Add it to `RIVERS`. The start screen has four river buttons, so a fifth needs a place in `public/ui/start.uikitml` and `menu.uikitml`.
 4. Run `npm test`. `test/river.test.ts` checks the data makes sense, `test/z-fighting.test.ts` checks its banks, and `test/run.test.ts` sends two scripted paddlers down it at every water level in both canoes: they must finish, clear every gate and not capsize. Set the medals from their time.
 
@@ -63,5 +63,6 @@ The host decides all of these ([networking.md](networking.md)).
 1. **Willow Run**, medium water. Can you see the way through each rapid soon enough to act on it? Say which rock or wave surprised you.
 2. Turn into an eddy with a flag. Does the still water feel like a rest?
 3. Menu, **Practice**: **On a rock**, **Fall in**, **Take on water**, **Capsize**. Each should make sense from the tip alone.
-4. **Granite Creek** with bags, then **Thunder Gorge** at high water. Say if Thunder is unfair rather than hard.
-5. Finish any river, or press **Practice**, **Next eddy** until the canoe is by the orange banner, and paddle on past it. The water should go still, she should glide to a stop, and there should be shore all round with nothing to float out into. Push her into the far shore: she should stop at the water's edge.
+4. **Granite Creek**, medium water, from the fallen tree to the fifth gate (on the left): line up for the gate as early as you like. She should no longer be spun round. Turning into the flagged eddy on the left after the tree should still turn her, as an eddy does.
+5. **Granite Creek** with bags, then **Thunder Gorge** at high water. Say if Thunder is unfair rather than hard.
+6. Finish any river, or press **Practice**, **Next eddy** until the canoe is by the orange banner, and paddle on past it. The water should go still, she should glide to a stop, and there should be shore all round with nothing to float out into. Push her into the far shore: she should stop at the water's edge.

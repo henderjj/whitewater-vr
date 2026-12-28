@@ -121,7 +121,7 @@ const graniteCreek: RiverSpec = {
     { kind: 'rock', s: 168, n: -3.2, r: 1.1, top: 0.4 },
     { kind: 'strainer', s: 188, side: 1, reach: 5.2 },
     { kind: 'rock', s: 201, n: 3.2, r: 1.4, top: 0.8 },
-    { kind: 'eddy', s: 206, side: -1, length: 13, out: 3.4 },
+    { kind: 'eddy', s: 198, side: -1, length: 11, out: 2.8 },
     { kind: 'hole', s: 234, n: 1.8, width: 7.4, strength: 1 },
     { kind: 'tongue', s: 229, n: -3.6, length: 12, width: 3.4 },
     { kind: 'eddy', s: 244, side: 1, length: 14, out: 4.2 },
