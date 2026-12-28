@@ -1,6 +1,6 @@
 # Hands
 
-Each player sees their own hands as low-poly gloves posed from the controllers or tracked hands, and sees the crewmate's the same way. Your own arms are not drawn, because elbows worked out from the hands never looked right up close. The crewmate is a whole seated paddler with arms, which reads well from a seat away ([graphics.md](graphics.md#canoe-and-paddlers)). While a hand grips a handle it is drawn closed on the handle (grip locking). The hands came from an earlier game; the numbers are the ones in the code.
+Each player sees their own hands as neoprene paddling gloves posed from the controllers or tracked hands, and sees the crewmate's the same way. Your own arms are not drawn, because elbows worked out from the hands never looked right up close. The crewmate is a whole seated paddler with arms, which reads well from a seat away ([graphics.md](graphics.md#canoe-and-paddlers)). While a hand grips a handle it is drawn closed on the handle (grip locking). The hands came from an earlier game; the numbers are the ones in the code.
 
 ## Controller models are never loaded
 
@@ -38,7 +38,9 @@ That gives the named poses for free: a flat hand (nothing held), a fist (grip an
 
 ### The model
 
-A procedurally built, flat-shaded skinned mesh per hand (`src/scene-assets/hand.scene-asset.ts`), like the rest of the low-poly models: a palm block with a knuckle ridge and a thumb heel, three box segments per finger and three for the thumb, each segment weighted fully to one bone (rigid skinning, which keeps the faceted look and needs no weight painting). Segments overlap past each joint so a bent joint shows no notch. 16 bones and about 300 triangles with the cuff and its band (the old glove was 124), one draw call per hand as before, coloured by vertex like the avatars. Built in code rather than loaded, so there is nothing to download and it can't fail to arrive. The gauntlet cuff ends in a narrow band of the player's coat colour, so the two players' hands are told apart. A fully curled finger bends 83°, 100° and 52° at its three joints; the thumb turns from lying out along the palm to across the front of the curled fingers. The left hand is the right one mirrored.
+Neoprene paddling gloves, built in code as one skinned mesh per hand (`src/scene-assets/hand.scene-asset.ts`): a shaped palm with the heel of the thumb, a lighter panel over the back, dark grippy palm and finger pads, a wrist strap in the player's crew colour with a pull tab, and a cuff the crewmate's sleeve runs into. The strap tells the two players' hands apart. The finger bones are an adult's, 19 cm from wrist to fingertip, with a glove's thickness on them.
+
+Each finger has three segments with ball ends, each weighted fully to one bone (rigid skinning). A bent knuckle is one ball turning inside another, so it stays full and round where blended weights would pinch it. 16 bones, about 2,100 triangles and one draw call per hand, coloured by vertex like the paddlers. Built in code rather than loaded, so there is nothing to download and it can't fail to arrive. A fully curled finger bends 83°, 100° and 52° at its three joints; the thumb turns from lying out along the palm to across the front of the curled fingers. The left hand is the right one mirrored. The bones and the middle of the fist (`FIST_CENTRE`, `FIST_AXIS`) are what the paddle and the bailer are held by: change those and everything held moves.
 
 The CPU cost is setting 15 bone rotations per hand per frame from three numbers; skinning runs on the GPU. The crewmate's hands take the three curls too: three bytes per hand at the end of the pose packet. A packet without them, from a page on an older build, draws fists. A scripted paddler's hands are sent closed while they hold something and relaxed otherwise.
 
@@ -58,3 +60,9 @@ While a hand grips the paddle, the bailer or the crewmate, the hand is drawn on 
 - **Order.** OwnHandsSystem runs after the systems that move controls, so a locked hand sits on its handle in the same frame the handle moves; it also locks the crewmate's hands (through NetSystem).
 
 Checks: unit tests for the easing, the turn onto the handle and the kept twist (`test/hand-lock.test.ts`). When you add a handle, add an XR step that the drawn hand sits on it while it is worked and that pulling the hand 40 cm off lets go, and a net check that the crewmate's hand is drawn on it.
+
+## Headset check
+
+1. Hold your hands up and open and close them, point, and give a thumbs-up. They should read as gloved hands of about your own size.
+2. Grip the paddle. The fingers should close round it, and the knuckles should look round rather than broken.
+3. Look at the palms and the wrist strap from close up. Nothing should flicker.

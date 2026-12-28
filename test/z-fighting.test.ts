@@ -63,6 +63,7 @@ describe('no faces that flicker through each other (z-fighting)', () => {
       expectNone([avatar.createAvatarHead(index)], NEAR_GAP);
       expectNone([avatar.createAvatarTorso(index)], NEAR_GAP);
       expectNone([avatar.createAvatarLegs()], NEAR_GAP);
+      for (const side of ['left', 'right'] as const) expectNone([avatar.createAvatarHand(index, side).mesh], NEAR_GAP);
     }
   });
 
