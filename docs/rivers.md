@@ -32,7 +32,16 @@ Each of the three rivers runs at three **water levels**. Low is 22 cm down and a
 - **Eddies** save your place.
 - **Capsize**: the view goes dark, 15 seconds are added and you both come up in the last eddy you reached.
 - **Take-out**: the result board shows the time, penalties, gates, bags, capsizes and medal.
+- **Past the take-out** the current dies away over 20 m into a still pool with a round shore. The canoe glides to rest there, and the crew can paddle about until they run again or pick another river.
 - **Your best run** on that river, water level and canoe is kept in the browser and raced as a pale ghost canoe.
+
+## Where a river ends
+
+Both ends of every river, and of the lake, are closed by a half circle of shore as wide as the river there. The stretches in the data run straight into it, so a river needs nothing extra.
+
+- **Current:** it picks up over the first 10 m, and dies away over the 20 m past the take-out (`River`'s constructor). Leave at least 20 m after `finish`.
+- **Shore:** `River.outBy` says how far out a point is, along the river or round an end, and `River.shoreward` which way the shore lies. The banks' push on the canoe, shoving off, the water (`endPool`), the banks (`strips`) and the land all use them, so what stops the canoe is what is drawn.
+- **Checked by** `test/river-ends.test.ts`: no gap in the ground or water round either end, and a canoe that drifts or is paddled hard at an end stays on the water, on every river at every level.
 
 ## Trouble
 
@@ -56,3 +65,4 @@ The host decides all of these ([networking.md](networking.md)).
 3. Menu, **Practice**: **On a rock**, **Fall in**, **Take on water**, **Capsize**. Each should make sense from the tip alone.
 4. **Granite Creek**, medium water, from the fallen tree to the fifth gate (on the left): line up for the gate as early as you like. She should no longer be spun round. Turning into the flagged eddy on the left after the tree should still turn her, as an eddy does.
 5. **Granite Creek** with bags, then **Thunder Gorge** at high water. Say if Thunder is unfair rather than hard.
+6. Finish any river, or press **Practice**, **Next eddy** until the canoe is by the orange banner, and paddle on past it. The water should go still, she should glide to a stop, and there should be shore all round with nothing to float out into. Push her into the far shore: she should stop at the water's edge.

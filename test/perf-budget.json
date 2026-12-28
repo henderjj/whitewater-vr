@@ -3,8 +3,8 @@
   "scenes": {
     "start": {
       "drawCalls": 27,
-      "triangles": 48836,
-      "sceneTriangles": 69782,
+      "triangles": 58326,
+      "sceneTriangles": 81460,
       "visibleMeshes": 49,
       "programs": 27,
       "geometries": 30,

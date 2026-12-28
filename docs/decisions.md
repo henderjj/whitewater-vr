@@ -47,3 +47,4 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Seats, thwarts and the other paddler don't stop the paddle | They are where the paddle passes when changing sides, and catching on them would cost strokes |
 | A shove off a bank counts only the push, not how deep the blade is | Strokes in the shallows beside a bank would otherwise throw the canoe about |
 | A shove is capped at about twice a stroke | Enough to get off a bank in one or two pushes, not enough to beat paddling as a way down the river |
+| Past the take-out she glides to rest in a still pool, and the crew can still paddle (28 December 2026) | Stopping her dead at the line, or fading out, would take the canoe away from players mid-stroke. Still water ends a run the way a real one ends, and the result board can be read in peace |

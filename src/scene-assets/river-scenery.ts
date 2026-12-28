@@ -117,6 +117,7 @@ export function createRiverScenery(river: River): Scenery {
   land(river, writerAt);
   rocks(river, writerAt);
   trees(river, writerAt);
+  endWoods(river, writerAt);
   landmarks(river, writerAt);
 
   const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -147,50 +148,84 @@ export function createRiverScenery(river: River): Scenery {
 type WriterAt = (s: number) => MeshWriter;
 const p = { x: 0, z: 0 };
 
-/** The banks beside the water, following it. */
+/** How far out from the plain cross-section a bank's corner strays, m. */
+function wobble(s: number, side: -1 | 1, c: number): number {
+  return c > 1 ? noise(s * 0.4 + c * 7, side * 9 + c) * 0.35 * Math.min(1, c / 3) : 0;
+}
+
+/** The banks beside the water, following it, and round both ends. */
 function strips(river: River, writerAt: WriterAt): void {
   const step = 2;
   const rows = Math.ceil(river.length / step);
-  const cols = STRIP.length;
   for (const side of [-1, 1] as const) {
-    const xs = new Float32Array((rows + 1) * cols);
-    const ys = new Float32Array((rows + 1) * cols);
-    const zs = new Float32Array((rows + 1) * cols);
-    // The banks stay where they are when the water rises: measured from the medium-water edge.
-    const shift = river.bankShift;
-    for (let r = 0; r <= rows; r++) {
+    strip(river, writerAt, rows, side > 0, (r, c, out) => {
       const s = Math.min(river.length, r * step);
-      for (let c = 0; c < cols; c++) {
-        const k = r * cols + c;
-        const wobble = c > 1 ? noise(s * 0.4 + c * 7, side * 9 + c) * 0.35 * Math.min(1, c / 3) : 0;
-        const d = STRIP[c] + wobble;
-        river.toWorld(s, side * (river.halfAt(s) + d), p);
-        xs[k] = p.x;
-        zs[k] = p.z;
-        ys[k] = heightAt(river, s, d + shift, p.x, p.z);
-      }
+      out.s = s;
+      out.d = STRIP[c] + wobble(s, side, c);
+      out.n = side * (river.halfAt(s) + out.d);
+    });
+  }
+  for (const end of [-1, 1] as const) {
+    const from = end < 0 ? 0 : river.length;
+    const half = river.halfAt(from);
+    const turns = Math.ceil((Math.PI * half) / step);
+    strip(river, writerAt, turns, end > 0, (r, c, out) => {
+      // From the right bank round to the left, meeting both corner for corner.
+      const t = r / turns;
+      const round = Math.sin(Math.PI * t);
+      out.d = STRIP[c] + mix(wobble(from, 1, c), wobble(from, -1, c), t) + wobble(from + end * r * 3, 1, c) * round;
+      out.s = from + end * round * (half + out.d);
+      out.n = Math.cos(Math.PI * t) * (half + out.d);
+    });
+  }
+}
+
+/** A band of bank `rows` long: `place` gives each corner's station and offset, and how far it is from the water's edge. */
+function strip(
+  river: River,
+  writerAt: WriterAt,
+  rows: number,
+  outToRight: boolean,
+  place: (r: number, c: number, out: { s: number; n: number; d: number }) => void,
+): void {
+  const cols = STRIP.length;
+  const xs = new Float32Array((rows + 1) * cols);
+  const ys = new Float32Array((rows + 1) * cols);
+  const zs = new Float32Array((rows + 1) * cols);
+  const at = { s: 0, n: 0, d: 0 };
+  // The banks stay where they are when the water rises: measured from the medium-water edge.
+  const shift = river.bankShift;
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const k = r * cols + c;
+      place(r, c, at);
+      river.toWorld(at.s, at.n, p);
+      xs[k] = p.x;
+      zs[k] = p.z;
+      ys[k] = heightAt(river, at.s, at.d + shift, p.x, p.z);
     }
-    for (let r = 0; r < rows; r++) {
-      const s = r * step;
-      const w = writerAt(s);
-      const kind = river.bankAt(s);
-      const level = river.elev[Math.min(river.length, Math.round(s))];
-      for (let c = 0; c < cols - 1; c++) {
-        const a = r * cols + c;
-        const quad = side > 0 ? [a, a + 1, a + cols + 1, a + cols] : [a + 1, a, a + cols, a + cols + 1];
-        const face = (i: number, j: number, k: number) => {
-          const cy = (ys[i] + ys[j] + ys[k]) / 3;
-          const cx = (xs[i] + xs[j] + xs[k]) / 3;
-          const cz = (zs[i] + zs[j] + zs[k]) / 3;
-          const d = (STRIP[c] + STRIP[c + 1]) / 2;
-          const rise = Math.max(ys[i], ys[j], ys[k]) - Math.min(ys[i], ys[j], ys[k]);
-          const hex = landColor(kind, d, cy - level, cx, cz, rise / (STRIP[c + 1] - STRIP[c]));
-          w.tri(xs[i], ys[i], zs[i], xs[j], ys[j], zs[j], xs[k], ys[k], zs[k], hex, 0.95 + 0.1 * clamp01(hash(i, j)));
-        };
-        // Facing up, whichever bank it is.
-        face(quad[0], quad[1], quad[2]);
-        face(quad[0], quad[2], quad[3]);
-      }
+  }
+  for (let r = 0; r < rows; r++) {
+    place(r, 0, at);
+    const s = Math.min(river.length, Math.max(0, at.s));
+    const w = writerAt(s);
+    const kind = river.bankAt(s);
+    const level = river.elev[Math.round(s)];
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      const quad = outToRight ? [a, a + 1, a + cols + 1, a + cols] : [a + 1, a, a + cols, a + cols + 1];
+      const face = (i: number, j: number, k: number) => {
+        const cy = (ys[i] + ys[j] + ys[k]) / 3;
+        const cx = (xs[i] + xs[j] + xs[k]) / 3;
+        const cz = (zs[i] + zs[j] + zs[k]) / 3;
+        const d = (STRIP[c] + STRIP[c + 1]) / 2;
+        const rise = Math.max(ys[i], ys[j], ys[k]) - Math.min(ys[i], ys[j], ys[k]);
+        const hex = landColor(kind, d, cy - level, cx, cz, rise / (STRIP[c + 1] - STRIP[c]));
+        w.tri(xs[i], ys[i], zs[i], xs[j], ys[j], zs[j], xs[k], ys[k], zs[k], hex, 0.95 + 0.1 * clamp01(hash(i, j)));
+      };
+      // Facing up, whichever bank it is.
+      face(quad[0], quad[1], quad[2]);
+      face(quad[0], quad[2], quad[3]);
     }
   }
 }
@@ -221,11 +256,8 @@ function land(river: River, writerAt: WriterAt): void {
       const x = minX + i * CELL;
       const z = minZ + j * CELL;
       river.locate(x, z, -1, loc);
-      const beyond = Math.max(0, Math.max(-loc.s, loc.s - river.length));
-      const dx = x - river.x[loc.i];
-      const dz = z - river.z[loc.i];
       // Past the ends the land closes in, so nobody looks out over nothing.
-      const d = beyond > 0.5 ? Math.hypot(dx, dz) - (river.spec.lake ? river.half[loc.i] : 12) : Math.abs(loc.n) - river.half[loc.i];
+      const d = river.outBy(loc) - river.half[loc.i];
       dist[k] = d;
       at[k] = Math.min(river.length, Math.max(0, loc.s));
       const h = heightAt(river, at[k], Math.max(d, 2), x, z);
@@ -421,6 +453,46 @@ function trees(river: River, writerAt: WriterAt): void {
           );
         }
       }
+    }
+  }
+}
+
+/** Trees, stones and bushes round both ends, so the river closes in on something. */
+function endWoods(river: River, writerAt: WriterAt): void {
+  const random = rng(river.length * 57 + river.spec.id.charCodeAt(1));
+  const loc: Located = { s: 0, n: 0, i: 0 };
+  const taken = new Set<string>();
+  for (const end of [-1, 1] as const) {
+    const from = end < 0 ? 0 : river.length;
+    const half = river.halfAt(from);
+    const kind = river.bankAt(from);
+    const w = writerAt(from);
+    // `d` m out from the water's edge, somewhere round the half circle; false where something else is.
+    const place = (d: number): boolean => {
+      const a = random() * Math.PI;
+      river.toWorld(from + end * Math.sin(a) * (half + d), Math.cos(a) * (half + d), p);
+      river.locate(p.x, p.z, -1, loc);
+      const patch = `${Math.floor(p.x / 1.4)},${Math.floor(p.z / 1.4)}`;
+      if (Math.abs(loc.s - from) > half + 60 || river.outBy(loc) - river.half[loc.i] < d - 0.5 || taken.has(patch)) return false;
+      taken.add(patch);
+      return true;
+    };
+    for (let k = 0; k < 55; k++) {
+      const d = 6.8 + random() * random() * 44;
+      if (!place(d)) continue;
+      const y = heightAt(river, from, d, p.x, p.z) - 0.25 - (d < LAND_FROM + 2 ? 0.3 : 0);
+      const size = 0.75 + random() * 0.65;
+      if (kind !== 'meadow' && random() < 0.78) pine(w, p.x, y, p.z, size * (d > 25 ? 1.25 : 1), random() * 3, d > 22, random);
+      else broadleaf(w, p.x, y, p.z, size, random);
+    }
+    for (let k = 0; k < Math.min(24, half * 1.6); k++) {
+      const stone = random() < 0.5;
+      const d = stone ? random() * 2.4 : 2.2 + random() * 2.6;
+      if (!place(d)) continue;
+      const y = heightAt(river, from, d + river.bankShift, p.x, p.z);
+      const r = (stone ? 0.2 : 0.35) + random() * 0.45;
+      if (stone) w.blob(p.x, y + r * 0.2, p.z, r * 1.15, r * 0.75, r, 0.2, random, (h) => (h > 0.4 ? COLORS.rockLight : COLORS.rock));
+      else w.blob(p.x, y + r * 0.4, p.z, r * 1.2, r * 0.8, r * 1.1, 0.2, random, (h) => (h > 0.2 ? COLORS.leaf : COLORS.grassDark));
     }
   }
 }

@@ -272,6 +272,16 @@ export function createWaterSurface(river: River, material: ShaderMaterial): Wate
     group.add(mesh);
     triangles += index.length / 3;
   }
+  for (const end of [-1, 1] as const) {
+    const geometry = endPool(river, end, cols / 2, row, lake ? 3 : 1.3);
+    geometries.push(geometry);
+    const mesh = new Mesh(geometry, material);
+    mesh.name = end < 0 ? 'Water at the start' : 'Water at the end';
+    mesh.matrixAutoUpdate = false;
+    mesh.renderOrder = WATER_ORDER;
+    group.add(mesh);
+    triangles += geometry.index!.count / 3;
+  }
   return {
     group,
     triangles,
@@ -279,4 +289,54 @@ export function createWaterSurface(river: River, material: ShaderMaterial): Wate
       for (const g of geometries) g.dispose();
     },
   };
+}
+
+/**
+ * The half round of still water past either end (River.outBy), in rings that
+ * meet the last row of the sheet corner for corner. `end` is -1 for the start.
+ */
+function endPool(river: River, end: -1 | 1, rings: number, row: number, over: number): BufferGeometry {
+  const from = end < 0 ? 0 : river.length;
+  const half = river.halfAt(from);
+  const out = half + over;
+  const turns = Math.ceil((Math.PI * out) / row);
+  const count = (turns + 1) * (rings + 1);
+  const position = new Float32Array(count * 3);
+  const flow = new Float32Array(count * 2);
+  const look = new Float32Array(count * 2);
+  const index: number[] = [];
+  const w = createWater();
+  const p = { x: 0, z: 0 };
+  for (let t = 0; t <= turns; t++) {
+    const angle = (Math.PI * t) / turns;
+    for (let r = 0; r <= rings; r++) {
+      const k = t * (rings + 1) + r;
+      const d = (out * r) / rings;
+      const s = from + end * Math.sin(angle) * d;
+      const n = Math.cos(angle) * d;
+      river.toWorld(s, n, p);
+      river.sampleAt(s, n, w);
+      position[k * 3] = p.x;
+      position[k * 3 + 1] = w.y;
+      position[k * 3 + 2] = p.z;
+      flow[k * 2] = w.vx;
+      flow[k * 2 + 1] = w.vz;
+      look[k * 2] = w.foam;
+      const shallow = Math.min(1, Math.max(0, 1 - (half - d) / Math.min(5, half * 0.6)));
+      look[k * 2 + 1] = Math.min(1, shallow * shallow + w.eddy * 0.35 + w.rough * 0.25);
+      if (t === turns || r === rings) continue;
+      const next = k + rings + 1;
+      // Facing up at either end; the innermost ring comes to a point.
+      const [a, b] = end > 0 ? [k + 1, next + 1] : [next + 1, k + 1];
+      index.push(k, a, b);
+      if (r > 0) index.push(...(end > 0 ? [k, next + 1, next] : [k, next, next + 1]));
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(position, 3));
+  geometry.setAttribute('flow', new BufferAttribute(flow, 2));
+  geometry.setAttribute('look', new BufferAttribute(look, 2));
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return geometry;
 }
