@@ -25,7 +25,7 @@ A two-player co-op VR game: paddle a tandem canoe down a river together, from fl
 | In VR | |
 | --- | --- |
 | Take the paddle | Squeeze both grips; let go to clip it to the canoe (or **Press once** in the menu) |
-| Paddle | Move it as you would a real one |
+| Paddle | Move it as you would a real one, its flat side facing the way you pull (or **Blade angle: Doesn't count** in the menu) |
 | Lean | Move your head to the side |
 | Bail | Grab the yellow jug by your left hip, scoop low, tip it over the side |
 | Take a bag, or pull in your crewmate | Reach out and squeeze |
@@ -73,6 +73,7 @@ Everything a player needs is in the game menu and is remembered. The page's **St
 | `comfort` | 0 | `1` is the menu's Gentle river |
 | `vignette` | standard | `standard`, `spray` or `off` |
 | `grip` | hold | `hold`, or `toggle` to press once |
+| `blade` | real | `real`: a blade turned edge-on slips through the water; `easy`: its angle doesn't count |
 | `sound` | 1 | 0 to 1 |
 | `tips` | 1 | `0` hides them |
 | `hud` | 0 | `1` shows performance numbers from the start |

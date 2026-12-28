@@ -17,7 +17,7 @@ Measured between two test pages: the canoes are 2.5 cm apart at 2 m/s on a clean
 | What | Channel | From | Size and rate |
 | --- | --- | --- | --- |
 | Head, hands, fingers, what each hand holds | unreliable | both | 54 bytes, 45 a second |
-| Paddle (type 6): grip, direction, blade speed, lean, hauling | unreliable | both | 28 bytes, 45 a second |
+| Paddle (type 6): grip, direction, blade speed, lean, hauling, which way the blade is turned and whether that counts | unreliable | both | 34 bytes, 45 a second |
 | Canoe (type 5): place, speed, spin, roll, water, clock, wave time, pin, haul, tipping | unreliable | host | 40 bytes, 45 a second |
 | `run`: river, water, canoe, seats, gates, bags, capsizes, phase, result | reliable | host | when it changes |
 | `ask`: restart, change river, bail, take a bag, Practice buttons | reliable | guest | on a press |
@@ -30,7 +30,7 @@ Every message carries the run's number, so a late one about the last run is drop
 - **Host:** the clock, gates, bags, capsizes, pins, falls and results. A guest asks.
 - **Both must agree:** swapping seats, because it moves the other player.
 - **Either is enough:** comfort mode, because nobody should be made ill to suit the other.
-- **Each alone:** vignette, sound, tips, grip style, frame rate.
+- **Each alone:** vignette, sound, tips, grip style, blade angle, frame rate.
 
 If a player steps away, goes quiet or drops out, the river stops for both and a sign says why. If the host leaves, the guest becomes the host and carries on in the seat they are in.
 

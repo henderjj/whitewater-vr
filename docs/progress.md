@@ -8,7 +8,7 @@ First version, December 2026:
 
 | Part | What there is | Note |
 | --- | --- | --- |
-| Paddling | One rigid paddle in two hands; forward, back, draw, pry, rudder, hold and fend; vibration; keyboard on a flat page | [paddling.md](paddling.md) |
+| Paddling | One rigid paddle in two hands; forward, back, draw, pry, rudder, hold and fend; a blade turned edge-on slips, which can be turned off; vibration; keyboard on a flat page | [paddling.md](paddling.md) |
 | The canoe | Shared balance, water aboard, two canoes, knocks, pins, capsizes | [paddling.md](paddling.md), [rivers.md](rivers.md) |
 | Rivers | A practice lake and three rivers up to Class V, three water levels, rocks, eddies, waves, holes, fallen trees, tongues | [rivers.md](rivers.md) |
 | A run | Gates, bags, eddy checkpoints, penalties, medals, best run and ghost | [rivers.md](rivers.md) |
@@ -47,7 +47,7 @@ These fixes are waiting for another look in the headset.
 
 Apart from one first quick try, nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
 
-1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there) is new since.
+1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes. A first quick try found she would not run straight alone; steering by looking (step 5 there) and the blade's angle (steps 7 and 8) are new since.
 2. [Two players](networking.md#headset-check-two-players): your own stroke feels immediate.
 3. [Comfort](comfort.md#headset-check): ten minutes on Willow Run.
 4. [The rivers](rivers.md#headset-check) and the Practice buttons.
