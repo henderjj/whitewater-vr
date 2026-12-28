@@ -10,6 +10,7 @@
  * turns it end for end, unless the blade was up in the air (docs/paddling.md).
  * Turning the top hand turns the blade, as a T-grip does, and a paddle in one
  * hand turns with that hand.
+ * The canoe's sides are solid to it, up to a point (src/sim/hull-guard.ts).
  *
  * The water is forgiving on purpose: the game reads what a stroke is meant
  * to do (docs/paddling.md) and turns that into a force with a ceiling, so a
@@ -20,6 +21,7 @@
 
 import { SEAT_Z, type Seat, WATERLINE } from './canoe.js';
 import { FIST_AXIS, FIST_FORWARD, type Quat, turnBack, turnBy } from './fist.js';
+import { bladeInBoat, HullGuard } from './hull-guard.js';
 
 /** Tip to grip, m. */
 export const PADDLE_LENGTH = 1.45;
@@ -155,6 +157,10 @@ export class PaddleHands {
   private readonly loneDir: Vec3 = { x: 0, y: -1, z: 0 };
   private readonly loneWide: Vec3 = { x: 1, y: 0, z: 0 };
   private readonly tmp: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Keeps it out of the canoe's sides. */
+  readonly guard = new HullGuard();
+  /** The way the hands point it, before the hull has its say. */
+  private readonly meant: Vec3 = { x: 0, y: -1, z: 0 };
   private wasHeld = false;
   /** Both hands held it last frame, seen or not, and which of them were seen. */
   private pair = false;
@@ -207,8 +213,10 @@ export class PaddleHands {
       this.wasHeld = this.pair = this.met = false;
       this.sawLeft = this.sawRight = false;
       this.heldFor = this.upended = this.settle = 0;
+      this.guard.reset();
       return;
     }
+    if (this.wasHeld) copy(this.meant, out.dir);
     copy(out.grip, this.fromGrip);
     copy(out.dir, this.fromDir);
     let turned = false;
@@ -221,7 +229,10 @@ export class PaddleHands {
       const same = (left !== null) === this.sawLeft && (right !== null) === this.sawRight;
       if (!same || this.found(left, this.lastLeft, dt) || this.found(right, this.lastRight, dt)) this.settle = SETTLE;
     }
-    if (turned) this.settle = 0;
+    if (turned) {
+      this.settle = 0;
+      this.guard.reset();
+    }
     const settling = this.settle > 0;
     if (settling) this.ease(out, dt);
     this.pair = pair;
@@ -230,7 +241,9 @@ export class PaddleHands {
     if (left) copy(left, this.lastLeft);
     if (right) copy(right, this.lastRight);
     this.heldFor += dt;
-
+    copy(out.dir, this.meant);
+    // Scripted strokes are laid out to work as they are: only their drawing is kept off the hull (PaddleSystem).
+    if (real) this.guard.update(out, dt);
     const reach = PADDLE_LENGTH - BLADE_LENGTH / 2;
     const x = out.grip.x + out.dir.x * reach;
     const y = out.grip.y + out.dir.y * reach;
@@ -530,7 +543,7 @@ export class Blade {
   strength = 0;
   /** How squarely the blade meets the water, 0 to 1: its share of the push. */
   bite = 1;
-  /** Set for the step in which the blade went in or came out. */
+  /** The blade went in or came out since these were last cleared (CanoeSim does, each frame). */
   caught = false;
   left = false;
   /** Strokes since the start, and N·s given in this one. */
@@ -538,14 +551,23 @@ export class Blade {
   given = 0;
   /** Seconds since it last pushed properly. */
   idle = 99;
+  /** Against something solid (a bank, a rock, a tree; CanoeSim works it out): how hard that shoves the canoe, N, and how far in the hands have it, m. */
+  shove = 0;
+  into = 0;
+  /** How far it has been pressed against it since they met, m. */
+  pressed = 0;
+  /** Which way it is shoved, canoe space. Kept after the blade comes away. */
+  awayX = 0;
+  awayZ = 0;
+  /** It met something solid since this was last cleared, and seconds since it last shoved off properly. */
+  struck = false;
+  sinceShove = 99;
 
   /**
    * `slipX`, `slipZ`: the canoe's velocity through the water at the blade,
    * canoe space, m/s. `surface` is the water's height above the canoe floor.
    */
   update(p: PaddleState, seat: Seat, slipX: number, slipZ: number, dt: number, surface = WATERLINE): void {
-    this.caught = false;
-    this.left = false;
     this.fx = 0;
     this.fz = 0;
     this.strength = 0;
@@ -556,7 +578,9 @@ export class Blade {
     this.z = p.grip.z + p.dir.z * reach;
     const depth = surface - (p.grip.y + p.dir.y * PADDLE_LENGTH);
     const wasUnder = this.under > 0;
-    const under = p.held ? Math.min(1, Math.max(0, (depth - (wasUnder ? 0 : 0.04)) / 0.3)) : 0;
+    // A blade over the hull is resting in the boat, not in the water.
+    const wet = p.held && !bladeInBoat(p);
+    const under = wet ? Math.min(1, Math.max(0, (depth - (wasUnder ? 0 : 0.04)) / 0.3)) : 0;
     this.under = under;
     if (under > 0 && !wasUnder) {
       this.caught = true;
@@ -567,7 +591,6 @@ export class Blade {
       this.kind = 'none';
       return;
     }
-    // A blade over the hull is resting on the boat, not in the water.
     const side = this.x < 0 ? -1 : 1;
     const vx = p.vel.x;
     const vz = p.vel.z;

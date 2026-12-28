@@ -43,3 +43,7 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Very different hand distances still drag the lower hand along (15 cm of play) | The first hold is often taken with the hands in the lap. Fixed for good there, the gloves would be off for the whole river |
 | A hand never lets go of the paddle by itself while squeezing | The next squeeze, or the same one, would take hold in a new place, which is how the paddle came to flip |
 | Holding the blade up in the air still turns the paddle round | It is how people change sides without letting go, and it puts right any hold that came out the wrong way round. It now takes 37 degrees for a quarter of a second, where a wobble was enough |
+| The canoe's sides stop the paddle, but only up to a point, and never the hands (28 December 2026) | The owner asked for collisions that don't hurt play. A controller can't be stopped, so a truly solid hull would leave the paddle stuck behind when a stroke cuts across it. Tipping it a little keeps it out of the hull in every normal stroke, and past that the hands win |
+| Seats, thwarts and the other paddler don't stop the paddle | They are where the paddle passes when changing sides, and catching on them would cost strokes |
+| A shove off a bank counts only the push, not how deep the blade is | Strokes in the shallows beside a bank would otherwise throw the canoe about |
+| A shove is capped at about twice a stroke | Enough to get off a bank in one or two pushes, not enough to beat paddling as a way down the river |

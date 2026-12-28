@@ -184,7 +184,7 @@ describe('the computer paddler, steering', () => {
     expect(pair.sim.heading - from).toBeGreaterThan(0.5);
   });
 
-  // The proof that looking is enough: forward strokes, looking down a good line.
+  // The proof that looking is enough: forward strokes, looking down a good line, and what anybody does when a rock has hold of her.
   for (const id of ['willow', 'granite']) {
     for (const seat of SEATS) {
       it(`lets a player in the ${seat} take ${riverById(id).name} by looking where to go`, () => {
@@ -210,7 +210,13 @@ describe('the computer paddler, steering', () => {
           if (stuck > 0) stuck += dt;
           else if (sim.speed < 0.25 && t > 6) stuck = dt;
           if (stuck > 6) stuck = 0;
-          pair.arm.kind = stuck > 2 ? 'back' : 'forward';
+          // Spun right round by a rock, where looks no longer count: draw her back.
+          const { yaw } = pair.mate.guide;
+          const away = stuck <= 2 && Math.abs(yaw) > deg(75);
+          pair.arm.kind = stuck > 2 ? 'back' : away ? 'draw' : 'forward';
+          pair.arm.side = !away || yaw > 0 === (seat === 'bow') ? 'right' : 'left';
+          // And sit up straight as she leans.
+          sim.crew[seat].lean = Math.max(-0.2, Math.min(0.2, -sim.roll * 1.5));
           pair.step(dt);
           if (sim.overboard) sim.pullIn(true, dt);
           if (pair.mate.bailing) sim.water -= BAIL_RATE * dt;

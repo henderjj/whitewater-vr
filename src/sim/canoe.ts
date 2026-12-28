@@ -21,6 +21,16 @@ export const SEATS: readonly Seat[] = ['bow', 'stern'];
 /** Each paddler's head, along the canoe, m. The bow paddler sits in front. */
 export const SEAT_Z: Readonly<Record<Seat, number>> = { bow: -1.35, stern: 1.45 };
 export const SEAT_HEIGHT = 0.24;
+/** A seat's frame: its middle behind the paddler's `SEAT_Z`, half its depth and half its thickness, m. */
+export const SEAT_FRAME = { back: 0.09, half: 0.15, thick: 0.03 } as const;
+/** The bars across the canoe, just under the gunwales: place along it and radius, m. */
+export const THWARTS: readonly (readonly [z: number, radius: number])[] = [
+  [0.02, 0.026],
+  [-0.62, 0.022],
+  [0.72, 0.022],
+];
+/** The lowest anything rests in the canoe, m. */
+export const FLOOR_CLEAR = 0.012;
 /** Every paddler's eyes when sitting upright, m above the floor, so one paddle length suits everyone. */
 export const SEAT_EYE = 1.0;
 

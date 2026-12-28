@@ -58,6 +58,12 @@ const TURN_TO = 0.2;
 /** The most it slants a stroke: as far out as a draw reaches. */
 const SKEW_MOST = 1.15;
 
+/** Slower than this with something solid beside it, it shoves off rather than paddling on, m/s; and it goes on for this long, s. */
+const STUCK_SPEED = 0.45;
+const SHOVE_SECONDS = 1.6;
+/** How long after the player shoves off something it still helps, s. */
+const HELP_SECONDS = 0.7;
+
 type Judged = 'forward' | 'back' | 'draw' | 'pry';
 const JUDGED: readonly Judged[] = ['forward', 'back', 'draw', 'pry'];
 
@@ -82,6 +88,9 @@ export class ComputerPaddler {
   private seenFor = 0;
   private lastStrokes = 0;
   private overboardFor = 0;
+  /** Shoving off a rock or a bank: for how much longer, s, and on which side. */
+  private shovingFor = 0;
+  private shoveSide: Side = 'left';
   /** What the player's present stroke has done so far, strength by seconds. */
   private readonly work: Record<Judged, number> = { forward: 0, back: 0, draw: 0, pry: 0 };
   /** The slant learnt to even out the player's strokes, in turning to the right. */
@@ -136,6 +145,11 @@ export class ComputerPaddler {
       // Shove off the rock when the player does.
       arm.side = sim.pinSide > 0 ? 'right' : 'left';
       kind = partner.blade.idle < 1.2 ? 'pry' : 'hold';
+    } else if (this.shoving(sim, active, dt)) {
+      arm.side = this.shoveSide;
+      kind = 'pry';
+    } else if (blade.sinceShove < HELP_SECONDS) {
+      kind = this.help(blade.awayX, blade.awayZ);
     } else if (active) {
       if (blade.x !== 0 && blade.under > 0) arm.side = other(partnerSide);
       if (this.partnerKind === 'rudder') kind = 'forward';
@@ -163,6 +177,28 @@ export class ComputerPaddler {
     const target = sim.pinned >= 0 ? sim.pinSide * 0.26 : clamp(-sim.roll * 1.7 + partner.lean * 0.25, 0.24);
     this.lean += (target - this.lean) * Math.min(1, dt * 3.5);
     arm.update(dt, this.lean);
+  }
+
+  /** Slow, with a rock or the bank beside it while the player is trying to get on: time to shove its end off. */
+  private shoving(sim: CanoeSim, active: boolean, dt: number): boolean {
+    this.shovingFor -= dt;
+    if (!active) {
+      this.shovingFor = 0;
+    } else if (this.shovingFor <= 0 && sim.speed < STUCK_SPEED) {
+      const side = sim.solidBeside(this.seat);
+      if (side !== 0) {
+        this.shoveSide = side < 0 ? 'left' : 'right';
+        this.shovingFor = SHOVE_SECONDS;
+      }
+    }
+    return this.shovingFor > 0;
+  }
+
+  /** The player is shoving her off something: move this end the same way. */
+  private help(awayX: number, awayZ: number): ScriptKind {
+    if (Math.abs(awayZ) > Math.abs(awayX) * 1.5) return awayZ < 0 ? 'forward' : 'back';
+    this.arm.side = awayX < 0 ? 'left' : 'right';
+    return 'draw';
   }
 
   /** What the player's stroke is for: the kind that has done most of its work. */

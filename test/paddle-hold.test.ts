@@ -15,7 +15,8 @@ import { rng } from '../src/sim/random.js';
 
 const DT = 1 / 72;
 const Q = new Quaternion();
-const at = (x: number, y: number, z = -1.8): Vec3 => ({ x, y, z });
+/** Past the end of the canoe unless said, where her sides don't hold the paddle back (hull-guard.test.ts). */
+const at = (x: number, y: number, z = -4): Vec3 => ({ x, y, z });
 const degrees = (a: Vec3, b: Vec3) => (Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y + a.z * b.z))) * 180) / Math.PI;
 const between = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 /** `d` from `from`, at `angle` degrees above level towards `side`. */
@@ -151,7 +152,7 @@ describe('the paddle never flips in the hands', () => {
   it('in ten minutes of wild waving, letting go and taking hold, but with the blade in the air', () => {
     const random = rng(7);
     const p = new Player();
-    const [l, r, lTo, rTo] = [at(-0.2, 0.9), at(0.3, 0.6), at(-0.2, 0.9), at(0.3, 0.6)];
+    const [l, r, lTo, rTo] = [at(-0.2, 0.9, -1.8), at(0.3, 0.6, -1.8), at(-0.2, 0.9, -1.8), at(0.3, 0.6, -1.8)];
     let holdL = true;
     let holdR = true;
     let turned = 0;

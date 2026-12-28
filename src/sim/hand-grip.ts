@@ -79,3 +79,17 @@ export class HandGrip {
     this.pinchDistance = 1;
   }
 }
+
+/** A squeeze ends below this pull, however firm the browser wants one to start: a hand that relaxes a little doesn't let go. */
+export const SQUEEZE_KEEP = 0.25;
+/** A hand that was gripping when the headset lost sight of it is taken to grip on for this long, s. */
+export const UNSEEN_HOLD = 1;
+
+/**
+ * Does a hand grip this frame? `was`: it did in the last one. `squeezed`: the
+ * grip button, fist or pinch as it reads now; `pull`: how far the grip button
+ * is pulled, 0 to 1; `unseen`: seconds since the headset last saw the hand.
+ */
+export function gripsOn(was: boolean, squeezed: boolean, pull: number, unseen: number): boolean {
+  return squeezed || (was && (pull > SQUEEZE_KEEP || (unseen > 0 && unseen < UNSEEN_HOLD)));
+}

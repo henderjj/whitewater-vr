@@ -11,6 +11,9 @@ import type { Phase } from './run.js';
 /** Water aboard that is worth saying something about, litres. */
 export const TIP_WATER = 45;
 
+/** Slower than this beside a rock or a bank, the tip is to shove off, m/s. */
+const STILL = 0.3;
+
 export interface TipState {
   sim: CanoeSim;
   mine: Seat;
@@ -130,7 +133,17 @@ export function tipFor(t: TipState, lessons: Lessons): string {
   if (sim.water > TIP_WATER) {
     return t.keys
       ? 'Taking on water: hold B to bail'
-      : 'Taking on water: take the yellow jug by your left hip, scoop low, tip it over the side';
+      : 'Taking on water: take the yellow jug ahead of your left knee, scoop low, tip it over the side';
+  }
+  // Checked last of the troubles, as it looks for something solid beside the seat.
+  if (t.phase === 'running' && !t.moored && sim.speed < STILL) {
+    const side = sim.solidBeside(t.mine);
+    if (side !== 0) {
+      const where = side > 0 ? 'right' : 'left';
+      return t.keys
+        ? `Close in on your ${where}: hold ${side > 0 ? 'C' : 'Z'} to shove off`
+        : `Close in on your ${where}: set your blade against it and push her off`;
+    }
   }
   if (t.moored && !t.keys && !sim.crew[t.mine].paddle.held) return 'Squeeze both grips to take your paddle';
   if (t.edgeOn && !t.keys) return 'The blade is slipping through edge-on: turn your top hand until its flat side faces the way you pull';

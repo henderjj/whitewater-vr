@@ -22,7 +22,7 @@ The canoe stays at the origin and the river group moves and turns round it (`src
 
 ## Canoe and paddlers
 
-`src/scene-assets/canoe.scene-asset.ts`: a 16 ft tandem canoe, 4.9 m by 0.9 m, with ribs, seats, thwart and end decks, red or blue. The paddle has a T-grip 13 cm wide in the blade's colour, so it shows either side of a glove, and dark tape for the lower hand. The bailer is one closed skin with an arched handle. A slate in front of each seat shows the time, gates and bags.
+`src/scene-assets/canoe.scene-asset.ts`: a 16 ft tandem canoe, 4.9 m by 0.9 m, with ribs, seats, thwart and end decks, red or blue. The paddle has a T-grip 13 cm wide in the blade's colour, so it shows either side of a glove, and dark tape for the lower hand. The bailer is one closed skin with an arched handle, and hangs on a wooden peg inside the left gunwale in front of each paddler. A slate in front of each seat shows the time, gates and bags.
 
 `src/scene-assets/avatar.scene-asset.ts` puts the crewmate together: a whole seated paddler whose body hangs from the seat rather than the head, so it leans instead of coming apart, with arms that bend at the elbow and run into the glove's cuff. An arm keeps its real length: a long reach first brings the shoulder up to 5 cm forward, and only a hand still out of reach (a player leaning right out) stretches it. You see your own hands and legs, not your arms ([hands.md](hands.md)). On the flat page, V shows your own paddler from behind.
 
