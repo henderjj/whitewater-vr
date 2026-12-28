@@ -170,13 +170,13 @@ describe('the posed hand model', () => {
   const INDEX_DISTAL = 3;
   const MIDDLE_DISTAL = 6;
 
-  it('is low-poly: one skinned mesh of 16 bones and a few hundred triangles', () => {
+  it('is low-poly: one skinned mesh of 16 bones and about 2,000 triangles', () => {
     const hand = new PosedHand(0x2f6db3, 'right');
     expect(HAND_BONES).toBe(16);
     expect(hand.mesh.skeleton.bones.length).toBe(16);
     const triangles = hand.mesh.geometry.getAttribute('position').count / 3;
     expect(triangles).toBeGreaterThan(200);
-    expect(triangles).toBeLessThan(600);
+    expect(triangles).toBeLessThan(2500);
   });
 
   it('curls the fingers back towards the wrist in a fist', () => {

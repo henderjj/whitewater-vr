@@ -22,6 +22,7 @@ Everything so far was tested on pages and an emulated headset, so feel is unprov
 - Shared best times for a crew, and racing another crew's ghost.
 - More sounds: birds, wind in the canyon, voices of the camp.
 - Choosing the paddle's length and the canoe's colour.
+- Choosing your paddler's face, skin and hair.
 
 ## 4. Later
 

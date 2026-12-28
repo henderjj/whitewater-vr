@@ -1,6 +1,6 @@
 # Graphics
 
-Low-poly, flat-shaded and coloured by vertex, with a bright, readable river as the centre of the picture. Everything is made in code when it is needed, so there is nothing to download.
+Low-poly and coloured by vertex, flat-shaded except for the people, with a bright, readable river as the centre of the picture. Everything is made in code when it is needed, so there is nothing to download.
 
 ## The world moves, not the canoe
 
@@ -24,7 +24,16 @@ The canoe stays at the origin and the river group moves and turns round it (`src
 
 `src/scene-assets/canoe.scene-asset.ts`: a 16 ft tandem canoe, 4.9 m by 0.9 m, with ribs, seats, thwart and end decks, red or blue. The paddle has a T-grip 13 cm wide in the blade's colour, so it shows either side of a glove, and dark tape for the lower hand. The bailer is one closed skin with an arched handle. A slate in front of each seat shows the time, gates and bags.
 
-`src/scene-assets/avatar.scene-asset.ts`: the crewmate is a whole seated paddler with helmet, life jacket in their colour, arms that reach their gloves, and legs. The body hangs from the seat rather than the head, so it leans instead of coming apart. You see your own hands and legs, not your arms ([hands.md](hands.md)).
+`src/scene-assets/avatar.scene-asset.ts` puts the crewmate together: a whole seated paddler whose body hangs from the seat rather than the head, so it leans instead of coming apart, with arms that bend at the elbow and run into the glove's cuff. You see your own hands and legs, not your arms ([hands.md](hands.md)). On the flat page, V shows your own paddler from behind.
+
+The paddler is life-size and has an average adult's proportions:
+
+- **Head** (`paddler-head.ts`): 23 cm from chin to crown with the eyes half way up, 15 cm wide, pupils 63 mm apart. The face is one sheet of points with the brow, sockets, nose, cheekbones, lips and jaw raised on it by formula, and the skin's colour changes softly across it. The eyes are balls behind real lids.
+- **Helmet:** a whitewater helmet with a rolled rim, a short peak, dark vents, cut up over the ears, on a Y-shaped chin strap with a buckle. In the crew colour.
+- **Life jacket** (`paddler-body.ts`): foam panels front and back in the crew colour, armholes, padded shoulder straps, a zip, two pockets, three side straps with buckles and reflective patches.
+- **Wet suit:** long-sleeved and dark, with lighter stretch panels, a collar, rubber knee pads, and neoprene boots.
+
+`sculpt.ts` is the tool for shapes like these: sheets of points joined into one mesh, smooth across gentle bends and sharp at creases. Colours made with `crewShade` are repainted in place when a player picks another crew colour, which takes under a millisecond; building the head again would drop frames.
 
 ## Cost
 
@@ -35,3 +44,4 @@ Budget: 100 draw calls and 300,000 triangles. Measured on the test page: 23 to 5
 1. Look at the water close beside the canoe, then 30 m ahead. Nothing should shimmer or flicker, and the foam should move with the current. Then nod, tilt and turn your head: the light on the water should stay where it is.
 2. Look at the canoe floor while leaning. No river should show through.
 3. Turn on the HUD (X) on **Thunder Gorge** at high water. It should hold 90 Hz. If not, note the river, the place and the numbers.
+4. In solo, sit in the stern and turn on a river, then swap seats so the crewmate faces you side on. The face should look like a person, and nothing on the helmet or jacket should flicker as you move your head.
