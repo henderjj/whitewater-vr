@@ -51,6 +51,7 @@ export class SignsSystem extends createSystem({}) {
     lake: false,
     keys: false,
     solo: true,
+    mate: 'look',
   };
 
   init(): void {
@@ -156,6 +157,7 @@ export class SignsSystem extends createSystem({}) {
     s.lake = river.spec.lake === true;
     s.keys = paddling.scripted;
     s.solo = !netLink.connected;
+    s.mate = settings.mate;
     const blade = sim.crew[game.mySeat].blade;
     this.lessons.watch(blade.kind, blade.strength, dt);
     const quiet = !playing || crewPresence.paused || !settings.tips || game.darkness > 0.5;

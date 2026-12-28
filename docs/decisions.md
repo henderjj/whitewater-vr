@@ -10,7 +10,7 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Seated or kneeling, never standing; eyes always 1.0 m above the floor | One paddle length then suits everyone |
 | Capsize costs 15 seconds and goes back to the last eddy | It hurts without ending the run |
 | Rivers are built by hand from reusable pieces | Each piece brings its own current and foam |
-| Solo play with a computer paddler who never steers | Steering stays the players' job |
+| Solo play with a computer paddler who never steers | Steering stays the players' job. Changed after the first headset test, see below |
 | The canoe stays still and the river moves | Both players and everything aboard stay steady |
 
 ## While building
@@ -31,3 +31,4 @@ Why the game is the way it is. The design was agreed in a separate document befo
 | Perf HUD off by default | It is for testing |
 | Best times are per river, water level and canoe, kept on each player's own device | No server, no accounts |
 | Every river must be finished by two scripted paddlers at every level in both canoes before it ships | It catches a blocked river without a playtest |
+| The computer paddler evens out the player's strokes and steers to where they look, or push a thumbstick (28 December 2026) | In the first headset test she would not run straight alone: it copied the player's strokes without looking at the result. The player still chooses the way. A look counts only after resting 0.7 s, since people look at scenery and rocks too, and a thumbstick overrules it |
