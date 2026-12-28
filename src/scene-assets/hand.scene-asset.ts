@@ -12,6 +12,7 @@ import {
   SkinnedMesh,
   Vector3,
 } from '@iwsdk/core';
+import { FIST_AXIS, FIST_CENTRE } from '../sim/fist.js';
 import type { FingerCurls } from '../sim/hand-pose.js';
 import { mergeParts, type Part, shade } from './lowpoly.js';
 
@@ -94,10 +95,9 @@ const MIRROR_X = new Matrix4().makeScale(-1, 1, 1);
  * the little finger towards the thumb (the wrist's -X, about which the
  * fingers bend), and the middle of the hole, measured from the fingers'
  * joints in a fist. The hole runs 47° off the grip space's -Z. A left
- * hand's are these mirrored in X.
+ * hand's are these mirrored in X. The numbers are in src/sim/fist.ts.
  */
-export const FIST_AXIS: readonly [number, number, number] = [0.19326625764369965, 0.700115978717804, -0.6873756647109985];
-export const FIST_CENTRE: readonly [number, number, number] = [0.016, -0.019, 0.011];
+export { FIST_AXIS, FIST_CENTRE };
 
 const xAxis = new Vector3();
 const yAxis = new Vector3();

@@ -116,7 +116,7 @@ function hullGeometry(color: number): BufferGeometry {
     const half = hullHalfWidth(z1) - 0.01;
     if (end > 0) w.tri(0, h0, z0, half, h1, z1, -half, h1, z1, WOOD);
     else w.tri(0, h0, z0, -half, h1, z1, half, h1, z1, WOOD);
-    w.log(-0.09, h1 + 0.03, z1 - end * 0.05, 0.09, h1 + 0.03, z1 - end * 0.05, 0.014, 0.014, 5, WOOD_DARK);
+    w.log(-0.09, h1 + 0.03, z1 - end * 0.05, 0.09, h1 + 0.03, z1 - end * 0.05, 0.014, 0.014, 5, WOOD_DARK, true);
   }
   return w.build();
 }
@@ -170,15 +170,42 @@ export function createBilge(): Mesh {
   return mesh;
 }
 
-/** One paddle, in canoe paddle fashion: the origin is the T-grip, the shaft runs down -Y, the blade is wide along X. */
+type Ring = [number, number, number][];
+
+/** `sides` corners round the Y axis at height `y`, for MeshWriter.loft going up. */
+function ringUp(y: number, r: number, sides: number): Ring {
+  return Array.from({ length: sides }, (_, i) => {
+    const a = (i / sides) * Math.PI * 2;
+    return [Math.cos(a) * r, y, -Math.sin(a) * r];
+  });
+}
+
+/** Half the T-grip's length: it shows either side of the fist round it, m. */
+const T_HALF = 0.066;
+
+/** One paddle, in canoe paddle fashion: the origin is the T-grip, the shaft runs down -Y, the blade and the T are wide along X. */
 export function createPaddleMesh(color: number): Mesh {
   const w = new MeshWriter();
   const neck = -(PADDLE_LENGTH - BLADE_LENGTH);
-  w.log(0, -0.01, 0, 0, neck - 0.12, 0, 0.0145, 0.0135, 7, WOOD);
-  w.log(-0.052, 0, 0, 0.052, 0, 0, 0.017, 0.017, 7, WOOD_DARK);
+  w.log(0, -0.012, 0, 0, neck - 0.12, 0, 0.0145, 0.0135, 8, WOOD, true);
+  // The T: a bar with rounded ends in the blade's colour, on a collar that swells up to meet it.
+  const bar: readonly (readonly [number, number])[] = [
+    [-T_HALF, 0.008],
+    [-T_HALF + 0.007, 0.0155],
+    [-0.03, 0.0165],
+    [0, 0.0185],
+    [0.03, 0.0165],
+    [T_HALF - 0.007, 0.0155],
+    [T_HALF, 0.008],
+  ];
+  w.loft(
+    bar.map(([x, r]) => ringUp(0, r, 8).map(([a, , b]): [number, number, number] => [x, a, -b])),
+    () => color,
+  );
+  w.loft([ringUp(-0.1, 0.0178, 8), ringUp(-0.045, 0.0185, 8), ringUp(-0.004, 0.0165, 8)], () => WOOD_DARK);
   // Tape where the lower hand goes.
-  w.log(0, -0.5, 0, 0, -0.74, 0, 0.018, 0.018, 7, 0x33373b);
-  // The blade: rounded, ridged down the middle.
+  w.log(0, -0.5, 0, 0, -0.74, 0, 0.018, 0.018, 8, 0x33373b, true);
+  // The blade: rounded, ridged down the middle, with an edge thick enough to see end on.
   const rows: readonly (readonly [number, number])[] = [
     [0, 0.016],
     [0.12, 0.072],
@@ -187,40 +214,54 @@ export function createPaddleMesh(color: number): Mesh {
     [0.9, 0.086],
     [1, 0.042],
   ];
-  for (let i = 0; i < rows.length - 1; i++) {
-    const [t0, h0] = rows[i];
-    const [t1, h1] = rows[i + 1];
-    const y0 = neck - t0 * BLADE_LENGTH;
-    const y1 = neck - t1 * BLADE_LENGTH;
-    const d0 = 0.012 * (1 - t0 * 0.6);
-    const d1 = 0.012 * (1 - t1 * 0.6);
-    const hex = i >= 3 ? CREAM : color;
-    for (const f of [1, -1]) {
-      for (const s of [1, -1]) {
-        const e0 = [s * h0, y0, 0];
-        const e1 = [s * h1, y1, 0];
-        const m0 = [0, y0, f * d0];
-        const m1 = [0, y1, f * d1];
-        const [p, q] = f * s > 0 ? [e1, e0] : [e0, e1];
-        const [r, t] = f * s > 0 ? [m1, e1] : [e1, m1];
-        w.tri(m0[0], m0[1], m0[2], p[0], p[1], p[2], q[0], q[1], q[2], hex);
-        w.tri(m0[0], m0[1], m0[2], r[0], r[1], r[2], t[0], t[1], t[2], hex);
-      }
-    }
-  }
+  const edge = 0.0025;
+  const blade = rows.map(([t, h]): Ring => {
+    const y = neck - t * BLADE_LENGTH;
+    const d = 0.012 * (1 - t * 0.6);
+    return [
+      [h, y, -edge],
+      [h, y, edge],
+      [0, y, d],
+      [-h, y, edge],
+      [-h, y, -edge],
+      [0, y, -d],
+    ];
+  });
+  w.loft(blade, (i) => (i >= 3 ? CREAM : color));
   return meshOf(w.build(), 'Paddle');
 }
 
-/** A cut-off jug. The origin is its handle's middle; the jug hangs below, open upwards. */
+/**
+ * A cut-off jug on an arched handle. The origin is the handle's middle, where
+ * the fist closes; the handle runs fore and aft, as a fist does, and the jug
+ * hangs below, open upwards. The jug is one skin, down the outside, over the
+ * rim and up the inside, so there is nothing to see through.
+ */
 export function createBailer(): Mesh {
   const jug = 0xf0c63c;
-  const parts: Part[] = [
-    { geometry: new CylinderGeometry(0.085, 0.07, 0.15, 9, 1, true), color: jug, position: [0, -0.1, 0] },
-    { geometry: new CylinderGeometry(0.078, 0.064, 0.146, 9, 1, true).scale(-1, 1, 1), color: shade(jug, 0.8), position: [0, -0.1, 0] },
-    { geometry: new CylinderGeometry(0.07, 0.07, 0.01, 9), color: jug, position: [0, -0.172, 0] },
-    { geometry: new TorusGeometry(0.052, 0.012, 5, 8, Math.PI), color: shade(jug, 0.9), position: [0, -0.05, 0] },
-  ];
-  return meshOf(mergeParts(parts), 'Bailer');
+  const w = new MeshWriter();
+  const sides = 12;
+  const bands = [jug, shade(jug, 1.08), shade(jug, 0.72)];
+  w.loft(
+    [ringUp(-0.195, 0.068, sides), ringUp(-0.06, 0.086, sides), ringUp(-0.06, 0.078, sides), ringUp(-0.185, 0.061, sides)],
+    (i) => bands[i],
+  );
+  // The handle grows out of the wall on both sides.
+  const arch: Ring[] = [];
+  const steps = 8;
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI;
+    const [y, z] = [-0.074 + Math.sin(a) * 0.074, Math.cos(a) * 0.08];
+    arch.push(
+      Array.from({ length: 6 }, (_, j): [number, number, number] => {
+        const b = (j / 6) * Math.PI * 2;
+        const out = Math.sin(b) * 0.009;
+        return [-Math.cos(b) * 0.011, y + Math.sin(a) * out, z + Math.cos(a) * out];
+      }),
+    );
+  }
+  w.loft(arch, () => shade(jug, 0.55));
+  return meshOf(w.build(), 'Bailer');
 }
 
 /** A dry bag, afloat or lashed in the canoe. */

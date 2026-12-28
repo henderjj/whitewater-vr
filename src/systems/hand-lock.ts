@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from '@iwsdk/core';
-import { FIST_AXIS, FIST_CENTRE } from '../scene-assets/hand.scene-asset.js';
+import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD } from '../sim/fist.js';
 import type { FingerCurls } from '../sim/hand-pose.js';
 
 /**
@@ -36,9 +36,11 @@ export const HoldKind = {
 /**
  * Where a hand at `hand` (scene space) holding a control grips it: the point
  * on the handle's centre line its palm closes round, and which way the
- * handle runs (unit, either sign).
+ * handle runs (unit, either sign). A handle that is held with the palm on
+ * one side of it (a T-grip, from above) also sets `palm` to the way the palm
+ * faces; otherwise the hand closes on it whichever way round is nearer.
  */
-export type LockResolver = (hand: Vector3, point: Vector3, axis: Vector3) => void;
+export type LockResolver = (hand: Vector3, point: Vector3, axis: Vector3, palm: Vector3) => void;
 
 /** Resolvers by `HoldKind`, registered by the systems that own the controls. */
 export const lockResolvers = new Map<number, LockResolver>();
@@ -63,6 +65,8 @@ export class LockedHand {
   private axis = new Vector3(0, 0, -1);
   private kind: number = HoldKind.None;
   private handAxis = new Vector3();
+  private palm = new Vector3();
+  private forward = new Vector3();
   private fist = new Vector3();
   private turn = new Quaternion();
   private lockQuat = new Quaternion();
@@ -87,10 +91,18 @@ export class LockedHand {
     this.handAxis.copy(this.fistAxis).applyQuaternion(quat);
     this.fist.copy(this.centre).applyQuaternion(quat).add(pos);
     if (resolver) {
-      resolver(this.fist, this.point, this.axis);
+      resolver(this.fist, this.point, this.axis, this.palm.set(0, 0, 0));
       // Grip it the way round the hand faces as it takes hold, and keep to that.
       if (!this.holding || kind !== this.kind) {
-        this.sign = this.handAxis.dot(this.axis) < 0 ? -1 : 1;
+        let towards = this.handAxis.dot(this.axis);
+        if (this.palm.lengthSq() > 0) {
+          // The thumb's end of a fist whose knuckles point as they do now and whose palm faces `palm`.
+          const m = this.side === 'left' ? -1 : 1;
+          this.forward.set(FIST_FORWARD[0] * m, FIST_FORWARD[1], FIST_FORWARD[2]).applyQuaternion(quat);
+          const round = this.forward.cross(this.palm).dot(this.axis) * m;
+          if (Math.abs(round) > 0.2) towards = round;
+        }
+        this.sign = towards < 0 ? -1 : 1;
       }
       if (this.sign < 0) {
         this.axis.negate();

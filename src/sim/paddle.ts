@@ -6,7 +6,8 @@
  * It is one rigid stick. The higher hand holds the T-grip and the lower one
  * sets which way the shaft points; if the real hands drift apart the paddle
  * keeps its length and the gloves stay on it. Lifting it over the boat and
- * raising the other hand swaps which is on top.
+ * raising the other hand swaps which is on top. Turning the top hand turns
+ * the blade, as a T-grip does, and a paddle in one hand turns with that hand.
  *
  * The water is forgiving on purpose: the game reads what a stroke is meant
  * to do (docs/paddling.md) and turns that into a force with a ceiling, so a
@@ -14,6 +15,7 @@
  */
 
 import { SEAT_Z, type Seat, WATERLINE } from './canoe.js';
+import { FIST_AXIS, FIST_FORWARD, type Quat, turnBack, turnBy } from './fist.js';
 
 /** Tip to grip, m. */
 export const PADDLE_LENGTH = 1.45;
@@ -25,6 +27,11 @@ export const LOWER_HAND_MAX = 0.88;
 const SWAP_HEIGHT = 0.1;
 /** Hands closer than this say nothing about which way the paddle points, m. */
 const MIN_SPREAD = 0.15;
+/** A lone fist this upright (the height of its unit axis) takes the shaft, thumb up; a flatter one takes the T-grip. */
+const UPRIGHT = 0.6;
+/** A hand pointing along the shaft says nothing about how the blade is turned: below this it is ignored, above the other it is all that counts. */
+const TURN_FROM = 0.15;
+const TURN_FULL = 0.45;
 /** How much of a stroke's push one hand alone can give. */
 export const ONE_HAND_POWER = 0.4;
 
@@ -89,6 +96,13 @@ export class PaddleHands {
   top: Side = 'left';
   /** How far down the shaft the lower hand is, m. */
   spread = 0.62;
+  /** Unit vector along the T-grip, and so across the blade, as the top hand turns it (when hands with a rotation hold it). */
+  readonly wide: Vec3 = { x: 1, y: 0, z: 0 };
+  /** The one hand holding it, and the paddle as it sits in that hand's grip space. */
+  private lone: Side | null = null;
+  private readonly loneDir: Vec3 = { x: 0, y: -1, z: 0 };
+  private readonly loneWide: Vec3 = { x: 1, y: 0, z: 0 };
+  private readonly tmp: Vec3 = { x: 0, y: 0, z: 0 };
   private wasHeld = false;
   private lastX = 0;
   private lastY = 0;
@@ -96,11 +110,21 @@ export class PaddleHands {
 
   /**
    * `left` and `right` are the middles of the fists, or null for a hand that
-   * is not holding on.
+   * is not holding on. `leftTurn` and `rightTurn` are the hands' grip poses'
+   * rotations; scripted hands have none, and their blade is turned for them.
    */
-  update(out: PaddleState, left: Vec3 | null, right: Vec3 | null, seat: Seat, dt: number): void {
+  update(
+    out: PaddleState,
+    left: Vec3 | null,
+    right: Vec3 | null,
+    seat: Seat,
+    dt: number,
+    leftTurn: Quat | null = null,
+    rightTurn: Quat | null = null,
+  ): void {
     if (!left && !right) {
       stowPaddle(out, seat);
+      this.lone = null;
       this.wasHeld = false;
       return;
     }
@@ -130,16 +154,32 @@ export class PaddleHands {
       out.grip.y = top.y;
       out.grip.z = top.z;
       out.power = 1;
+      this.lone = null;
+      const turn = this.top === 'left' ? leftTurn : rightTurn;
+      if (turn) this.turnBlade(out.dir, turn, this.top);
     } else {
       // One hand: the paddle keeps pointing the way it did and goes with that hand.
       const side: Side = left ? 'left' : 'right';
       const hand = (left ?? right)!;
-      if (!this.wasHeld) {
+      const turn = left ? leftTurn : rightTurn;
+      if (!this.wasHeld && turn) {
+        this.takeAlone(out.dir, turn, side);
+      } else if (!this.wasHeld) {
         this.top = side;
         out.dir.x = side === 'left' ? 0.35 : -0.35;
         out.dir.y = -0.8;
         out.dir.z = -0.35;
         normalise(out.dir);
+      }
+      if (turn) {
+        // It sits in the hand as it did when the other let go, and turns with it.
+        if (this.lone !== side) {
+          turnBack(turn, out.dir.x, out.dir.y, out.dir.z, this.loneDir);
+          turnBack(turn, this.wide.x, this.wide.y, this.wide.z, this.loneWide);
+          this.lone = side;
+        }
+        turnBy(turn, this.loneDir.x, this.loneDir.y, this.loneDir.z, out.dir);
+        turnBy(turn, this.loneWide.x, this.loneWide.y, this.loneWide.z, this.wide);
       }
       const back = this.top === side ? 0 : this.spread;
       out.grip.x = hand.x - out.dir.x * back;
@@ -165,6 +205,69 @@ export class PaddleHands {
     this.lastY = y;
     this.lastZ = z;
     this.wasHeld = true;
+  }
+
+  /** One hand takes the stowed paddle the way that hand is held: round the shaft if the fist is upright, else by the T-grip. */
+  private takeAlone(dir: Vec3, turn: Quat, side: Side): void {
+    const m = side === 'left' ? -1 : 1;
+    const a = this.tmp;
+    turnBy(turn, FIST_AXIS[0] * m, FIST_AXIS[1], FIST_AXIS[2], a);
+    if (Math.abs(a.y) > UPRIGHT) {
+      this.top = side === 'left' ? 'right' : 'left';
+      const down = a.y > 0 ? -1 : 1;
+      dir.x = a.x * down;
+      dir.y = a.y * down;
+      dir.z = a.z * down;
+    } else {
+      this.top = side;
+      dir.x = -0.35 * m;
+      dir.y = -0.8;
+      dir.z = -0.35;
+      const along = dir.x * a.x + dir.y * a.y + dir.z * a.z;
+      dir.x -= a.x * along;
+      dir.y -= a.y * along;
+      dir.z -= a.z * along;
+    }
+    normalise(dir);
+    this.turnBlade(dir, turn, side, true);
+  }
+
+  /**
+   * Turns the blade with a hand. The T-grip lies square to both the shaft and
+   * the way the knuckles point, which is along the fist when the palm is over
+   * the top, and still says something sensible when the fist is upright, as
+   * a controller is often held.
+   */
+  private turnBlade(dir: Vec3, turn: Quat, side: Side, fresh = false): void {
+    const f = this.tmp;
+    turnBy(turn, FIST_FORWARD[0] * (side === 'left' ? -1 : 1), FIST_FORWARD[1], FIST_FORWARD[2], f);
+    let x = f.y * dir.z - f.z * dir.y;
+    let y = f.z * dir.x - f.x * dir.z;
+    let z = f.x * dir.y - f.y * dir.x;
+    const l = Math.sqrt(x * x + y * y + z * z);
+    const w = this.wide;
+    const t = Math.min(1, Math.max(0, (l - TURN_FROM) / (TURN_FULL - TURN_FROM)));
+    if (l > 1e-4) {
+      // Both faces of the blade are alike: take the way round nearer to where it was.
+      const s = (x * w.x + y * w.y + z * w.z < 0 ? -1 : 1) / l;
+      const k = fresh && l > TURN_FROM ? 1 : t;
+      x = w.x + (x * s - w.x) * k;
+      y = w.y + (y * s - w.y) * k;
+      z = w.z + (z * s - w.z) * k;
+    } else {
+      x = w.x;
+      y = w.y;
+      z = w.z;
+    }
+    const along = x * dir.x + y * dir.y + z * dir.z;
+    x -= dir.x * along;
+    y -= dir.y * along;
+    z -= dir.z * along;
+    if (x * x + y * y + z * z < 1e-4) return;
+    w.x = x;
+    w.y = y;
+    w.z = z;
+    normalise(w);
   }
 }
 

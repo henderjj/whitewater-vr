@@ -333,7 +333,7 @@ function strainer(river: River, w: MeshWriter, f: { s: number; side: -1 | 1; rea
   const tip = { x: 0, z: 0 };
   river.toWorld(f.s - 0.9, f.side * (half + 2.8), root);
   river.toWorld(f.s + f.reach * 0.25, f.side * (half - f.reach), tip);
-  w.log(root.x, level + 1.15, root.z, tip.x, level + 0.12, tip.z, 0.36, 0.16, 7, COLORS.dead);
+  w.log(root.x, level + 1.15, root.z, tip.x, level + 0.12, tip.z, 0.36, 0.16, 7, COLORS.dead, true);
   // The root plate, and bare branches up and down into the water.
   w.blob(root.x, level + 1.2, root.z, 0.75, 0.95, 0.75, 0.3, random, () => COLORS.trunk);
   for (let k = 0; k < 11; k++) {
@@ -502,7 +502,7 @@ function gateWire(river: River, w: MeshWriter, g: { s: number; n: number; width:
   const [a, b, c, d] = ends;
   for (const e of [a, d]) w.cone(e.x, level - 0.7, e.z, 0.075, POLE_HIGH + 1.25, 5, COLORS.wood, 1, 0.055);
   w.log(a.x, y + 0.45, a.z, b.x, y, b.z, 0.012, 0.012, 3, COLORS.rockDark);
-  w.log(b.x, y, b.z, c.x, y, c.z, 0.03, 0.03, 5, COLORS.white);
+  w.log(b.x, y, b.z, c.x, y, c.z, 0.03, 0.03, 5, COLORS.white, true);
   w.log(c.x, y, c.z, d.x, y + 0.45, d.z, 0.012, 0.012, 3, COLORS.rockDark);
 }
 
@@ -600,7 +600,7 @@ function camp(river: River, w: MeshWriter, s: number): void {
   for (let k = 0; k < 9; k++) {
     const q = { x: p.x + ox * k * 0.42, z: p.z + oz * k * 0.42 };
     const [ax, az] = [river.tx[i] * 0.8, river.tz[i] * 0.8];
-    w.log(q.x - ax, level + 0.28, q.z - az, q.x + ax, level + 0.28, q.z + az, 0.15, 0.15, 5, k % 2 ? COLORS.wood : 0xb5824f);
+    w.log(q.x - ax, level + 0.28, q.z - az, q.x + ax, level + 0.28, q.z + az, 0.15, 0.15, 5, k % 2 ? COLORS.wood : 0xb5824f, true);
   }
   for (const e of [-0.7, 0.7]) w.cone(p.x + river.tx[i] * e, level - 0.8, p.z + river.tz[i] * e, 0.09, 1.6, 6, COLORS.trunk, 1, 0.08);
 }

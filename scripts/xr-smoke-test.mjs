@@ -12,6 +12,7 @@
  *     sitting down puts the eyes over the seat, facing the bow;
  *  2. checks the 90 Hz request ran and the platform report (spike S8);
  *  3. takes the paddle with both grips and checks the gloves are on it;
+ *  3b. turns the top hand and checks the blade turns with it;
  *  4. paddles off from the bank with the controllers, the computer paddler
  *     joining in;
  *  5. bails with the jug;
@@ -664,6 +665,45 @@ async function main() {
   iwsdk(['xr', 'look-at'], { device: 'headset', target: toOrigin([0.3, 0.5, SEAT.z - 1.2]) });
   await sleep(300);
   iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-paddle.png'], {});
+
+  // 3b. Turning the hand on the T-grip turns the blade with it, and turning it back brings the blade back.
+  const turnTop = (yaw) =>
+    iwsdk(['xr', 'set-transform'], {
+      device: 'controller-left',
+      position: toOrigin(ready.top),
+      orientation: { pitch: 0, yaw, roll: 0 },
+    });
+  const wide = () => evalInApp(`window.__paddle.wide('${seat}')`);
+  const degreesFrom = (a, b) => (Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180) / Math.PI;
+  /** The blade's way once two readings agree. */
+  const settled = async () => {
+    let last = wide();
+    return waitFor(
+      'the blade to settle',
+      async () => {
+        await sleep(300);
+        const now = wide();
+        const still = degreesFrom(now, last) < 0.5;
+        last = now;
+        return still && now;
+      },
+      10000,
+    );
+  };
+  turnTop(0);
+  await sleep(300);
+  const straight = await settled();
+  turnTop(40);
+  await waitFor('the blade to start turning', () => degreesFrom(wide(), straight) > 5, 8000).catch(() => null);
+  const turned = await settled();
+  turnTop(0);
+  await waitFor('the blade to start back', () => degreesFrom(wide(), turned) > 5, 8000).catch(() => null);
+  const returned = await settled();
+  check(
+    'Turning the top hand 40 degrees turns the blade with it, and back',
+    degreesFrom(turned, straight) > 25 && degreesFrom(turned, straight) < 55 && degreesFrom(returned, straight) < 3,
+    `turned ${degreesFrom(turned, straight).toFixed(0)}°, back to ${degreesFrom(returned, straight).toFixed(1)}°`,
+  );
   iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
 
   // 4. Forward strokes with the controllers push off from the bank and get

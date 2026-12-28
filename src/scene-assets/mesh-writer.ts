@@ -122,8 +122,20 @@ export class MeshWriter {
     q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], 1);
   }
 
-  /** A rough log from a to b. */
-  log(ax: number, ay: number, az: number, bx: number, by: number, bz: number, ra: number, rb: number, sides: number, hex: number): void {
+  /** A rough log from a to b; `caps` closes its ends, for one whose ends can be seen. */
+  log(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    ra: number,
+    rb: number,
+    sides: number,
+    hex: number,
+    caps = false,
+  ): void {
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -156,32 +168,49 @@ export class MeshWriter {
       const qy = wy * sb;
       const qz = uz * cb + wz * sb;
       const k = 0.92 + 0.08 * (i % 3);
-      this.tri(
-        ax + px * ra,
-        ay + py * ra,
-        az + pz * ra,
-        bx + qx * rb,
-        by + qy * rb,
-        bz + qz * rb,
-        ax + qx * ra,
-        ay + qy * ra,
-        az + qz * ra,
-        hex,
-        k,
-      );
-      this.tri(
-        ax + px * ra,
-        ay + py * ra,
-        az + pz * ra,
-        bx + px * rb,
-        by + py * rb,
-        bz + pz * rb,
-        bx + qx * rb,
-        by + qy * rb,
-        bz + qz * rb,
-        hex,
-        k,
-      );
+      const [x0, y0, z0] = [ax + px * ra, ay + py * ra, az + pz * ra];
+      const [x1, y1, z1] = [ax + qx * ra, ay + qy * ra, az + qz * ra];
+      const [x2, y2, z2] = [bx + qx * rb, by + qy * rb, bz + qz * rb];
+      const [x3, y3, z3] = [bx + px * rb, by + py * rb, bz + pz * rb];
+      this.tri(x0, y0, z0, x1, y1, z1, x2, y2, z2, hex, k);
+      this.tri(x0, y0, z0, x2, y2, z2, x3, y3, z3, hex, k);
+      if (caps) {
+        this.tri(ax, ay, az, x1, y1, z1, x0, y0, z0, hex, 0.95);
+        this.tri(bx, by, bz, x3, y3, z3, x2, y2, z2, hex, 0.95);
+      }
+    }
+  }
+
+  /**
+   * A closed skin over a row of rings, each with the same number of corners,
+   * going round anticlockwise as seen by someone the rings are coming
+   * towards. `hex` colours the band after each ring; the first and last
+   * rings are filled in.
+   */
+  loft(rings: readonly (readonly (readonly [number, number, number])[])[], hex: (band: number) => number, shade = 1): void {
+    const n = rings[0].length;
+    const last = rings.length - 1;
+    for (let i = 0; i < last; i++) {
+      for (let j = 0; j < n; j++) {
+        const a = rings[i][j];
+        const b = rings[i][(j + 1) % n];
+        const c = rings[i + 1][(j + 1) % n];
+        const d = rings[i + 1][j];
+        const k = shade * (0.96 + 0.04 * (j % 3));
+        this.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], hex(i), k);
+        this.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], hex(i), k);
+      }
+    }
+    for (const [ring, flip, color] of [
+      [rings[0], true, hex(0)],
+      [rings[last], false, hex(last - 1)],
+    ] as const) {
+      const [x, y, z] = [0, 1, 2].map((k) => ring.reduce((sum, p) => sum + p[k], 0) / n);
+      for (let j = 0; j < n; j++) {
+        const p = ring[flip ? (j + 1) % n : j];
+        const q = ring[flip ? j : (j + 1) % n];
+        this.tri(x, y, z, p[0], p[1], p[2], q[0], q[1], q[2], color, shade);
+      }
     }
   }
 

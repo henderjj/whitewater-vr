@@ -93,7 +93,7 @@ const vertexShader = /* glsl */ `
   varying vec2 vFlow;
   varying vec2 vLook;
   varying vec3 vPlace;
-  varying vec3 vView;
+  varying vec3 vFromEye;
   void main() {
     vec3 p = position;
     float lively = 0.010 + 0.05 * look.x + 0.010 * length(flow);
@@ -103,7 +103,9 @@ const vertexShader = /* glsl */ `
     vLook = look;
     vPlace = p;
     vec4 seen = modelViewMatrix * vec4(p, 1.0);
-    vView = seen.xyz;
+    // From the eye to here along the river's own axes, so nothing about the light turns with the head.
+    // (The river is only turned and moved, so the turn undoes itself by its transpose.)
+    vFromEye = seen.xyz * mat3(modelViewMatrix);
     gl_Position = projectionMatrix * seen;
   }`;
 
@@ -120,7 +122,7 @@ const fragmentShader = /* glsl */ `
   varying vec2 vFlow;
   varying vec2 vLook;
   varying vec3 vPlace;
-  varying vec3 vView;
+  varying vec3 vFromEye;
   void main() {
     // Two copies of the pattern carried by the current, one fading in as the other wears out.
     float t0 = fract(uTime * 0.4);
@@ -133,15 +135,17 @@ const fragmentShader = /* glsl */ `
     float speed = length(vFlow);
 
     // Flat facets catch the light, like the rocks and hills.
-    vec3 facet = normalize(cross(dFdx(vPlace), dFdy(vPlace)));
+    // Measured from the eye: far down the river a float can't hold the tiny steps between pixels of vPlace.
+    vec3 facet = normalize(cross(dFdx(vFromEye), dFdy(vFromEye)));
     if (facet.y < 0.0) facet = -facet;
     // The real slopes are slight: draw them steeper than they are, less so far off, where they would only sparkle.
-    float bold = 7.0 / (1.0 + length(vView) * 0.05);
+    float away = length(vFromEye);
+    float bold = 7.0 / (1.0 + away * 0.05);
     facet = normalize(vec3(facet.x * bold, facet.y, facet.z * bold));
     float lit = 0.5 + 0.5 * dot(facet, uSun);
 
-    float away = length(vView);
-    float graze = 1.0 - clamp(abs(vView.y) / max(away, 0.001) * 1.5, 0.0, 1.0);
+    // Sky in the water where it is seen at a low angle: how far below the eye, whichever way the head tilts.
+    float graze = 1.0 - clamp(abs(vFromEye.y) / max(away, 0.001) * 1.5, 0.0, 1.0);
     vec3 water = mix(uDeep, uShallow, vLook.y);
     water *= 0.52 + 0.66 * lit;
     // Ripples, and paler threads where it runs fast.

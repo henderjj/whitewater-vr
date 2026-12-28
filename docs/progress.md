@@ -21,9 +21,23 @@ First version, December 2026:
 
 Tested by unit tests, one emulated headset, two pages over a simulated bad network, and a drawing budget ([testing.md](testing.md)).
 
+## Headset play-tests
+
+**28 December 2026, first quick run.** What it found, and what was done about the paddle, bailer and water:
+
+| Found | Cause | Fix |
+| --- | --- | --- |
+| Paddle shaft drawn wrongly | Every tube in the game had its faces turned inwards | Turned outwards, and a test for it |
+| No T-grip to be seen | Same fault, and it was barely wider than the glove | Wider, rounded, in the blade's colour |
+| Paddle angle doesn't match the hand | The blade was turned by the kind of stroke, not by the hand | [The top hand turns it](paddling.md#what-the-players-do) |
+| Gaps in the bailer | Two thin open tubes with no rim, and a handle that didn't reach them | Rebuilt as one closed skin |
+| Light on the water moves with the head | The sky's reflection was worked out in the headset's own tilted axes | [Worked out in the river's](graphics.md#water) |
+
+These fixes are waiting for another look in the headset.
+
 ## Waiting on a headset check
 
-Nothing below has been tried by a person in a headset. In order, since the first two decide whether the game works:
+Only that first quick run has been made in a headset, so none of these is signed off. In order, since the first two decide whether the game works:
 
 1. [Paddling alone on the lake](paddling.md#headset-check): straight, turn and stop within five minutes.
 2. [Two players](networking.md#headset-check-two-players): your own stroke feels immediate.
