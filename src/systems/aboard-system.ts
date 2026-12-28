@@ -122,7 +122,7 @@ export class AboardSystem extends createSystem({}) {
         } else {
           this.carry(mine, side, dt);
           if (this.guards[mine].met) buzz(this.input.xr.gamepads[side]?.gamepad, side, 0.25, 30);
-          this.work(side);
+          this.work(mine, side);
         }
         continue;
       }
@@ -151,10 +151,10 @@ export class AboardSystem extends createSystem({}) {
     if (this.holder === null) this.hang(mine);
   }
 
-  /** The bailer in a hand: it fills low in the boat and empties over the side, or turned over. */
-  private work(side: 'left' | 'right'): void {
+  /** The bailer in a hand: it fills low in the boat and empties over the side, or turned over. Where the jug is counts, not a hand gone through the hull. */
+  private work(seat: Seat, side: 'left' | 'right'): void {
     const { sim } = game;
-    const p = this.fist;
+    const p = this.guards[seat].at;
     const inside = Math.abs(p.x) < hullHalfWidth(p.z);
     if (!this.full) {
       if (inside && p.y < 0.44 && sim.water > 1) {

@@ -27,7 +27,7 @@ A two-player co-op VR game: paddle a tandem canoe down a river together, from fl
 | Take the paddle | Squeeze both grips; let go to clip it to the canoe (or **Press once** in the menu) |
 | Paddle | Move it as you would a real one, its flat side facing the way you pull (or **Blade angle: Doesn't count** in the menu) |
 | Lean | Move your head to the side |
-| Bail | Grab the yellow jug by your left hip, scoop low, tip it over the side |
+| Bail | Grab the yellow jug ahead of your left knee, scoop low, tip it over the side |
 | Take a bag, or pull in your crewmate | Reach out and squeeze |
 | Game menu | Y on the left controller; Y or B closes it |
 | Performance numbers on the wrist | X |

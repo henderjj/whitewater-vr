@@ -764,6 +764,41 @@ async function main() {
   );
   turnTop(0);
 
+  // 4c. The hands go where the canoe's side is, and the paddle stops against it instead of cutting through.
+  await strokeTo([0.75, -0.2, SEAT.z - 0.5], 0.3);
+  const hull = () => evalInApp('window.__paddle.hull()');
+  await waitFor('the paddle to be clear of the side', () => hull().where === 'right' && !hull().touching, 8000).catch(() => null);
+  await strokeTo([0.36, -0.2, SEAT.z - 0.5], 0.4);
+  const stopped = await waitFor('the paddle to meet the side', () => hull().touching && hull(), 8000).catch(hull);
+  iwsdk(['xr', 'look-at'], { device: 'headset', target: toOrigin([0.4, 0.3, SEAT.z - 0.6]) });
+  await sleep(300);
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-paddle-on-gunwale.png'], {});
+  check("The paddle stops against the canoe's side", stopped.touching && stopped.where === 'right', JSON.stringify(stopped));
+  await strokeTo([0.75, 0.45, SEAT.z - 0.5], 0.3);
+
+  // 4d. Beside a bank, setting the blade on it and pushing out moves the canoe off it.
+  evalInApp("(window.__run.ask('bank'), true)");
+  const fromBank = () => evalInApp('(() => { const s = window.__run.game.sim; return s.river.halfAt(s.s) - s.n; })()');
+  await waitFor('the canoe to be beside the bank', () => fromBank() < 1.4, 8000).catch(() => null);
+  const alongside = fromBank();
+  // A shove is shorter than the time between two readings from here, so the page keeps the hardest.
+  evalInApp(
+    `(window.__hardest = 0, window.__watching = setInterval(() => { window.__hardest = Math.max(window.__hardest, window.__paddle.blade('${seat}').shove); }, 20), true)`,
+  );
+  for (let i = 0; i < 6 && !(evalInApp('window.__hardest') > 30 && fromBank() > alongside + 0.15); i++) {
+    await strokeTo([0.75, -0.12, SEAT.z - 0.5], 0.3);
+    await strokeTo([1.35, -0.12, SEAT.z - 0.5], 0.8);
+    if (i === 0) iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-shove-off.png'], {});
+    await strokeTo([0.75, 0.45, SEAT.z - 0.5], 0.3);
+  }
+  const hardest = evalInApp('(clearInterval(window.__watching), window.__hardest)');
+  check(
+    'Pushing the blade against the bank shoves the canoe off it',
+    hardest > 30 && fromBank() > alongside + 0.15,
+    `${hardest.toFixed(0)} N, from ${alongside.toFixed(2)} to ${fromBank().toFixed(2)} m off`,
+  );
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
+
   squeeze('left', 0);
   squeeze('right', 0);
   await sleep(500);
@@ -782,7 +817,7 @@ async function main() {
   evalInApp('(window.__paddle.stroke(null), true)');
   going = run();
 
-  // 5. Bailing by hand: take the jug by the left hip, scoop low, tip it out over the side.
+  // 5. Bailing by hand: take the jug ahead of the left knee, scoop low, tip it out over the side.
   evalInApp("(window.__run.ask('restart'), true)");
   await waitFor('a new run', () => run().gen !== going.gen && run().darkness < 0.05, 15000);
   evalInApp("(window.__run.ask('fill'), true)");
@@ -795,7 +830,26 @@ async function main() {
   moveTo('left', [-0.1, 0.25, SEAT.z - 0.3], 0.3);
   const scooped = await waitFor('the jug to fill', () => evalInApp('window.__aboard.full()'), 5000).catch(() => false);
   iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-bailing.png'], {});
+  // A hand that goes through the canoe's side leaves the jug on the inside, a little way off.
+  const outside = [-0.33, 0.3, SEAT.z - 0.3];
+  moveTo('left', outside, 0.3);
+  const inside = await waitFor(
+    'the jug to be held back',
+    () => {
+      const at = evalInApp('window.__aboard.bailer()');
+      return at[0] < -0.15 && at[0] > outside[0] + 0.03 && at;
+    },
+    5000,
+  ).catch(() => null);
+  check(
+    "The jug stops against the inside of the canoe's side",
+    inside !== null,
+    inside ? `jug at ${fmt(inside)}, hand at ${fmt(outside)}` : 'never',
+  );
   const wet = run().water;
+  // Up over the gunwale, then out.
+  moveTo('left', [-0.3, 0.7, SEAT.z - 0.3], 0.3);
+  await sleep(500);
   moveTo('left', [-0.85, 0.7, SEAT.z - 0.3], 0.3);
   const thrownOut = await waitFor('water over the side', () => evalInApp('window.__aboard.bails()') > 0, 5000).catch(() => false);
   squeeze('left', 0);
