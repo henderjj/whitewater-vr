@@ -24,6 +24,44 @@ const onOff = (s: boolean) => (s ? '1' : '0');
  */
 export const LIVE_ITEMS: readonly LiveItem[] = [
   {
+    key: 'grip',
+    label: 'Holding the paddle',
+    options: [
+      ['hold', 'Squeeze'],
+      ['toggle', 'Press once'],
+    ],
+    current: (s) => s.grip,
+  },
+  {
+    key: 'vignette',
+    label: 'When turning fast',
+    options: [
+      ['standard', 'Dark ring'],
+      ['spray', 'Spray'],
+      ['off', 'Nothing'],
+    ],
+    current: (s) => s.vignette,
+  },
+  {
+    key: 'sound',
+    label: 'River sound',
+    options: [
+      ['1', 'Full'],
+      ['0.5', 'Half'],
+      ['0', 'Off'],
+    ],
+    current: (s) => String(s.sound),
+  },
+  {
+    key: 'tips',
+    label: 'Tips',
+    options: [
+      ['1', 'On'],
+      ['0', 'Off'],
+    ],
+    current: (s) => onOff(s.tips),
+  },
+  {
     key: 'hud',
     label: 'Perf HUD (X)',
     options: [

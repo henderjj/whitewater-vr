@@ -1,6 +1,6 @@
 # The controller pointer and pressing panel buttons
 
-Ported from Track & Barrel VR (December 2026), where players found the menus hard to point at and some buttons needed two trigger pulls. Both causes are in IWSDK 1.2.0 and the pointer library under it, so any game built on this template had them.
+Ported from Track & Barrel VR (December 2026), where players found the menus hard to point at and some buttons needed two trigger pulls. Both causes are in IWSDK 1.2.0 and the pointer library under it, so any IWSDK game had them.
 
 ## What was wrong
 
@@ -10,7 +10,7 @@ Ported from Track & Barrel VR (December 2026), where players found the menus har
 - **A press could be lost.** The pointer library's `click` (@pmndrs/pointer-events) counts only when the trigger goes down and up on the very same object (a button's background, or one of its words, which are separate children) within 0.8 s. Squeezing a trigger tips the controller: at 1.4 m a degree moves the dot about 2.5 cm, enough to slide off a word onto the card behind it, and the press was lost.
 - **The rays cost the most of any system.** IWSDK aims each hand's ray at every element of every panel each frame, hidden or not, since the pointer library doesn't look at `visible`. In Track & Barrel VR that was about 1,670 elements, and IWSDK's InputSystem was the busiest system on a Quest 3 at 1.2 ms a frame; with the fix below it fell to 0.36 ms.
 
-## What the template does now
+## What the game does now
 
 - **Pressing** (`src/sim/button-press.ts`, used by `PanelUi.on`): a press counts when the trigger goes down on a button and comes up anywhere on the same button, however long it was held. Moving off the button before letting go cancels it, as on a PC. Every panel button must go through `PanelUi.on`, never a raw `click` listener. A "press didn't register" report: check whether the press could start on one child and end on another.
 - **The pointer** (`MenuPointerSystem`, `src/systems/menu-pointer-system.ts`, numbers in `src/sim/menu-pointer.ts`): IWSDK still does the pointing; only the drawing changed. While a panel shows in VR, each hand draws a beam from its ray to the hit point (render order 21, no depth test) and a reticle there (a white dot in a dark ring, render order 22, about 1.1° across). The beam turns blue over a button and deeper blue while the trigger is held; the controller gives a light tick moving onto a new button and a firmer one on pressing it. Missing the panel, a 60 cm beam fades out to show where it points. IWSDK's own ray and dot are hidden (their layers turned off).

@@ -1,119 +1,103 @@
-# Co-op VR game template
+# Whitewater
 
-A starting point for a two-player co-op VR game that runs in the browser, built with [IWSDK](https://iwsdk.dev) (Immersive Web SDK). It targets 90 Hz on Meta Quest 3 and also runs on PC VR through Meta Horizon Link, from the same URL. It was cut down from Patchwork Airship VR, keeping everything that isn't about airships and replacing the game with a small demo.
+A two-player co-op VR game: paddle a tandem canoe down a river together, from flat water up to serious rapids. There is no wheel. The canoe goes only where both players' strokes take it. It runs in the browser on Meta Quest 3 and on PC VR through Meta Horizon Link from the same address, and is built with [IWSDK](https://iwsdk.dev) (Immersive Web SDK).
 
-The demo: two players stand on a wooden deck with a table of coloured blocks at the far end and a brass hoop beyond the rail. Throw a block through the hoop for a point; the scoreboard on the far rail counts them. Throw blocks to each other and catch them. That is all, on purpose: it uses every shared system once (hands, grabbing, throwing and catching over the network, a score the host decides, the game menu, the practice crewmate and both browser tests), so a new game has a working example of each to copy.
+- **What is in it and what is untested:** [docs/progress.md](docs/progress.md)
+- **What comes next:** [docs/roadmap.md](docs/roadmap.md)
+- **Why it is the way it is:** [docs/decisions.md](docs/decisions.md) and the [design doc](https://claude.ai/artifact/8a8rfvBKLuawj7ZEfjMyXi)
 
-## What already works
+## Features
 
-- **Getting into VR and into a crew.** An in-VR start screen (play solo, solo with the practice crewmate, start a crew with a four-letter code, join one), a lobby on a Cloudflare Worker that pairs the two browsers, peer-to-peer WebRTC for game data and voice with a TURN relay fallback, the page's own Enter VR and microphone buttons, and handling for a crewmate stepping away, reconnecting or leaving. See [docs/start-and-menu.md](docs/start-and-menu.md) and [lobby/README.md](lobby/README.md).
-- **Bodies and hands.** Low-poly gloves posed from the controllers' trigger, grip and touch sensors (point, fist, flat, thumbs-up) or from tracked hands, hands that lock onto whatever they grip, simple head-and-body avatars in a coat colour each player picks, standing or seated play, and a character height setting. See [docs/hands.md](docs/hands.md).
-- **Throwing and catching** that work at 150 ms round trip: the holder owns an object, and the thrower keeps simulating it until the catcher grabs it (`src/net/ownership.ts`, `src/systems/throwables-system.ts`).
-- **A game rule the host decides**, the hoop score (`src/systems/game-system.ts`), with a guest's Restart going through the host.
-- **The game menu** in VR: microphone and crewmate mute, coat colour, standing or seated, character height, perf HUD, frame rate, foveation, Restart, a Practice section, back to the start screen, and Exit VR.
-- **The practice crewmate**: a PC page that plays the second player, catching what you throw and throwing it back, so one person can test two-player features.
-- **Performance tools**: a wrist perf HUD, a per-second perf CSV, a 90 Hz request that falls back to the nearest supported rate, and fixed foveation.
-- **Tests and deployment**: unit tests, a geometry test that catches flicker (z-fighting), a one-player emulated-headset test, a two-player network test with simulated lag, and CI that deploys the game to GitHub Pages and the lobby to Cloudflare on every merge to `main`. See [docs/testing.md](docs/testing.md).
-
-## Start a new game from this template
-
-1. On GitHub, click **Use this template → Create a new repository**.
-2. In the new repository's **Settings → Pages**, set the source to **GitHub Actions**. (Pages on a private repository needs a paid GitHub plan.)
-3. For the lobby, make a free Cloudflare account and a `workers.dev` subdomain, create an API token from the **Edit Cloudflare Workers** template, and add repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (and optionally `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` for Cloudflare's TURN relay). Give the Worker your game's name in `lobby/wrangler.jsonc`. CI does the rest: it deploys the Worker, allows your Pages origin (or the comma-separated list in the repository variable `ALLOWED_ORIGINS`), and builds the game against the lobby's URL. Never paste these secrets into a chat.
-4. Optionally add a ruleset on `main` that requires the `check` status, so nothing merges red, and allow auto-merge.
-5. Rename the game: `name` in `package.json`, the title in `index.html`, the browser storage keys that start `coop-vr.` (`grep -rn "coop-vr" src scripts`), and this README.
-6. Write your game's plan, then build it one feature at a time. The repository's Claude skill, [.claude/skills/build-coop-vr-feature/SKILL.md](.claude/skills/build-coop-vr-feature/SKILL.md), holds the house rules for every feature: the order to build it in, the networking model, VR performance and comfort, the tests and the pull request checklist. Claude Code picks it up by itself when working in this repository.
-
-The demo is meant to be replaced. Its parts are `src/sim/play-area.ts` (the sizes), `src/sim/score.ts`, `src/scene-assets/deck.scene-asset.ts` (the deck, table, hoop and blocks), `src/systems/game-system.ts`, the GAME and PRACTICE sections of `public/ui/menu.uikitml` and `src/systems/game-menu-system.ts`, the bot's throwing in `src/systems/crew-bot-system.ts`, and the steps in the browser tests that name blocks or the hoop. Its design note, [docs/play-area.md](docs/play-area.md), shows the shape each feature's note should take.
-
-## Run it
-
-```sh
-npm install
-npm run dev        # IWSDK dev server + managed browser with an emulated Quest 3
-npm test           # unit tests
-npm run typecheck
-npm run lint       # oxlint with the house rules (docs/testing.md)
-npm run format     # oxfmt
-npm run test:xr    # one player in an emulated headset (screenshots in artifacts/)
-npm run build      # static site in dist/
-npm run lobby      # local crew lobby on port 8787 (the dev server proxies /parties to it)
-npm run test:net   # two players over the local lobby (run after build)
-npm run test:budget # draw calls, triangles and the like against test/perf-budget.json (run after build)
-```
-
-To play two-player locally, run `npm run lobby` next to `npm run dev`, then open the game in two browsers (or a browser and a headset). The start screen stands in front of you when VR starts, and shows on the page itself in a browser without a headset. A link with `?room=CODE` joins that crew straight away.
+| Feature | Note |
+| --- | --- |
+| Paddling with two hands on one paddle, leaning, and a computer paddler when alone | [docs/paddling.md](docs/paddling.md) |
+| A lake and three rivers, water levels, gates, bags, medals, ghosts and rescues | [docs/rivers.md](docs/rivers.md) |
+| One canoe shared by two players, and who decides what | [docs/networking.md](docs/networking.md) |
+| Comfort: level horizon, turning caps, Gentle river, recentring | [docs/comfort.md](docs/comfort.md) |
+| Low-poly rivers and moving water | [docs/graphics.md](docs/graphics.md) |
+| Sound made in the browser | [docs/sound.md](docs/sound.md) |
+| Start screen, crews by four-letter code, and the game menu | [docs/start-and-menu.md](docs/start-and-menu.md) |
+| Posed gloves that close on what they hold | [docs/hands.md](docs/hands.md) |
+| Tests, and how CI runs them | [docs/testing.md](docs/testing.md) |
 
 ## Controls
 
-- **Walking:** walk in your room, or push the left thumbstick to walk the deck the way you face; the right thumbstick snap turns 45° about your head. The thumbstick stops your head a quarter of a metre inside the rails.
-- **Blocks:** squeeze the grip near a block to pick it up and let go to throw it. With the grip already squeezed and the hand empty, a block flying past within 20 cm is caught. Tracked hands grip with a fist or a pinch.
-- **Game menu:** Y on the left controller (or its menu button, where the browser passes it on) opens it in front of you; Y or B closes it. On a PC page, M or the Game menu button. Nothing pauses while it is open.
-- **Perf HUD:** on the left wrist in VR, toggled with X; on a PC page, the box at the bottom right, toggled with H. It shows frame rate against the refresh rate, a frame-time graph, main-thread time, draw calls, triangles, network round trip, both players' browsers and headsets, and what each controller's sensors report. After leaving VR, CSV in the desktop HUD downloads one row per second.
-- **When the crewmate can't play** (headset off, Meta button, headset asleep, network down, tab closed), a sign in front of you says why. A dropped connection reconnects by itself.
+| In VR | |
+| --- | --- |
+| Take the paddle | Squeeze both grips; let go to clip it to the canoe (or **Press once** in the menu) |
+| Paddle | Move it as you would a real one |
+| Lean | Move your head to the side |
+| Bail | Grab the yellow jug by your left hip, scoop low, tip it over the side |
+| Take a bag, or pull in your crewmate | Reach out and squeeze |
+| Game menu | Y on the left controller; Y or B closes it |
+| Performance numbers on the wrist | X |
+
+On a page without a headset: A and D paddle, S with them goes backwards, Q and E draw, Z and C pry, R and T rudder, Space brakes, the left and right arrows lean, B bails, F grabs, V changes the view, drag looks round, and M opens the menu.
+
+## Putting it online
+
+One-time steps for the repository's owner:
+
+1. **Settings → Pages**: set the source to **GitHub Actions**. Pages on a private repository needs a paid GitHub plan.
+2. For playing with a friend, set up the crew lobby: a free Cloudflare account and two repository secrets, step by step in [lobby/README.md](lobby/README.md). Never paste the secrets into a chat. Solo play works without it.
+3. **Actions → CI → Run workflow** on `main`, or merge anything. Every merge to `main` then tests, deploys the lobby and publishes the game.
+
+## Run it on your own computer
+
+```sh
+npm install
+npm run dev         # dev server and a browser with an emulated Quest 3
+npm run lobby       # the crew lobby, for two players (the dev server passes /parties to it)
+npm run typecheck && npm run lint && npm run format && npm test
+npm run test:xr     # one player in an emulated headset (pictures in artifacts/)
+npm run build && npm run test:net     # two players over a bad network
+npm run test:budget # draw calls and triangles (after a build)
+```
+
+**On a Quest 3** by USB: turn developer mode on, run `adb reverse tcp:8081 tcp:8081`, and open `https://localhost:8081/` in the Quest Browser. On the same Wi-Fi, open the network address from `npx iwsdk dev status` and accept the certificate warning. After a deploy, Ctrl+Shift+R clears an old build.
+
+**On PC VR**: make Meta Horizon Link the active OpenXR runtime, connect by Link or Air Link, and use Chrome or Edge on Windows with graphics acceleration on ([docs/spikes/s8-pcvr.md](docs/spikes/s8-pcvr.md)).
+
+**Testing two-player parts alone:** choose **Two pages: practice crewmate** on the start screen and open the link it shows on a PC. That page plays the second paddler. Keep it showing, because a hidden tab counts as a player who stepped away.
 
 ## Settings
 
-Settings that apply at once are in the game menu. Ones read as the game loads (the crewmate's voice, shadows) are under **Start-up settings** on the page's panel: pick, then Save and reload. Both are kept in the browser. Every setting can also be given in the address bar, which wins over the saved ones, so tests and a headset can try variations without a rebuild. Defaults are in `src/settings.ts`.
+Everything a player needs is in the game menu and is remembered. The page's **Start-up settings** hold the ones that need a reload. Any of them can also go in the address, which wins:
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `hz` | 90 | Requested refresh rate; the nearest supported rate at or below is used |
-| `foveation` | 1 | Fixed foveated rendering, 0 (off) to 1 (maximum) |
-| `fbscale` | 1 | WebXR framebuffer scale |
-| `shadows` | 0 | `1` adds one shadow-casting light |
-| `hud` | 1 | Show the perf HUD from the start |
-| `blocks` | 6 | Blocks on the table |
-| `seated` | 0 | `1` plays seated (eyes raised to a standing height) |
-| `height` | 0 | Character height in metres; 0 is your own |
-| `room` | | Crew code to join on load, e.g. `room=KXQT` |
-| `lobby` | | Lobby URL (`wss://...`); defaults to the build's `VITE_LOBBY_URL`, else the page's own server |
-| `name` | | Your name as the crewmate sees it |
-| `voice` | spatial | Crewmate voice: `spatial` (from their head), `plain` (not positioned) or `off` |
-| `voiceloop` | 0 | `1` routes spatial voice through a local loopback so echo cancellation can hear it |
-| `fist` | 0.6 | Tracked hands grip when the fingers' curl falls below this (1 straight, about 0.4 a fist) |
-| `pinch` | 2 | Tracked hands also grip when thumb and index tips are closer than this, cm; `0` turns it off |
-| `netlag` | 0 | Testing: extra delay on received packets, ms |
-| `netjitter` | 0 | Testing: extra random delay, 0 to this many ms |
-| `netloss` | 0 | Testing: fraction of received packets dropped, 0 to 1 |
-| `label` | | A tag for the session written into the perf CSV |
+| `river` | lake | `lake`, `willow`, `granite` or `thunder` |
+| `level` | medium | Water: `low`, `medium` or `high` |
+| `boat` | steady | `steady` or `swift` |
+| `seat` | bow | `bow` or `stern` |
+| `comfort` | 0 | `1` is the menu's Gentle river |
+| `vignette` | standard | `standard`, `spray` or `off` |
+| `grip` | hold | `hold`, or `toggle` to press once |
+| `sound` | 1 | 0 to 1 |
+| `tips` | 1 | `0` hides them |
+| `hud` | 0 | `1` shows performance numbers from the start |
+| `hz` | 90 | Refresh rate to ask for |
+| `foveation`, `fbscale` | 1, 1 | Fixed foveation (0 to 1) and framebuffer scale |
+| `room`, `lobby`, `name` | | Crew to join, lobby address, your name |
+| `voice`, `voiceloop` | spatial, 0 | `spatial`, `plain` or `off`; echo-cancelling loopback |
+| `fist`, `pinch` | 0.6, 2 | When tracked hands count as gripping |
 | `bot` | 0 | `1` makes this page the practice crewmate |
-
-## Testing alone: the practice crewmate
-
-Choose **Solo with the practice crewmate** on the start screen in the headset. It starts a crew and shows its code and a link: open the link on a PC, or open the game on the PC, choose **Join a crew**, type the code and press **Join as practice crewmate** (`?bot=1` in the address does the same). The PC page then plays the second player, with no microphone. It stands on the deck facing you; throw a block near its hand and it catches it, then throws it back to your chest. Keep the PC page showing: a hidden tab counts as a crewmate who stepped away.
-
-Teach it its half of each new two-player job, so every feature can be tested by one person. The code is `src/systems/crew-bot-system.ts`, with its sums in `src/sim/crew-bot.ts`; `ONLY_BOT=1 npm run test:net` checks it against a scripted player.
-
-## Testing on a headset
-
-On Quest 3: open the GitHub Pages URL in the Quest Browser, press Enter VR, and check the HUD shows 90 Hz. After a deploy, clear the cache with Ctrl+Shift+R if an old build shows. For a local build, run `npm run dev`, connect the headset by USB with developer mode on, run `adb reverse tcp:8081 tcp:8081`, and open `https://localhost:8081/`. On the same Wi-Fi you can instead open the network URL from `npx iwsdk dev status` and accept the certificate warning.
-
-On PC VR: make Meta Horizon Link the active OpenXR runtime, connect the Quest with Link or Air Link, and open the same URL in Chrome or Edge on Windows, with Chrome's "Use graphics acceleration when available" turned on (the game warns when it sees a software renderer). See [docs/spikes/s8-pcvr.md](docs/spikes/s8-pcvr.md).
+| `netlag`, `netjitter`, `netloss` | 0 | Testing: a worse network |
+| `label` | | A tag for the performance CSV |
 
 ## How the code is laid out
 
 ```
-iwsdk.config.json          IWSDK project config (scene, features, physics at 90 Hz)
-public/scenes/             scene composition (the play area, start screen, game menu)
-public/ui/                 the start screen and game menu panels (UIKitML)
-src/index.ts               world creation and system registration, in order
-src/settings.ts            URL and saved settings
-src/live-settings.ts       settings the game menu changes while playing
-src/game-flow.ts           the start screen's and game menu's words (solo or crew)
-src/scene-assets/          procedural low-poly models (play area and blocks, avatar, posed hands, merge helpers)
-src/sim/                   engine-free logic, unit-tested: play-area sizes, score, deck walking, body height, release velocity, hand grip, finger poses, bot sums
-src/net/                   lobby protocol, WebRTC session and reconnection, packets, clock sync, jitter buffers, object ownership, crew presence
-src/perf/                  frame statistics and CSV, measured refresh rate, platform report
-src/systems/               ECS systems: game, network, deck walking, body height, grip, throws, own hands, crew status sign, start screen, game menu, practice crewmate, frame rate, perf HUD, platform report
-lobby/                     crew lobby: Cloudflare Worker (deployed) and Node server (local)
-test/                      unit and geometry tests (Vitest)
-scripts/xr-smoke-test.mjs  emulated-headset test driven through the IWSDK CLI
-scripts/net-test.mjs       two-player test in two browser profiles
-docs/                      design notes, testing, progress, and findings from the airship's spikes
-.claude/skills/            the Claude skill for building features
+src/sim/            the game without graphics, unit-tested: river, rivers, canoe-sim, paddle, paddler-ai, run, reconcile, tips
+src/net/            lobby, WebRTC, packets, clock sync, voice, presence
+src/systems/        IWSDK systems: run, paddle, aboard, seat, river view, signs, sound, hands, menus, network
+src/scene-assets/   models made in code: scenery, water, canoe, props, paddlers, hands
+src/game-state.ts   the canoe, run and choices the systems share
+src/index.ts        starts the world and lists the systems in order
+public/             the scene and the menu panels
+lobby/              the crew lobby (Cloudflare Worker, and a local server)
+test/, scripts/     unit tests; headset, two-player and budget tests
+docs/               a note for each feature, decisions, progress, road map
 ```
 
-Code in `src/sim/` has no rendering or IWSDK imports, so the host's simulation could later move to a server if a game needs it. Players connect peer to peer over WebRTC after meeting in the lobby ([docs/spikes/s4-networking.md](docs/spikes/s4-networking.md)); voice runs on the same connection ([docs/spikes/s5-voice.md](docs/spikes/s5-voice.md)); loose objects are simulated by whoever last held them ([docs/spikes/s7-throwing.md](docs/spikes/s7-throwing.md)).
-
-IWSDK conventions for this project are in [AGENTS.md](AGENTS.md).
+Working on it: [AGENTS.md](AGENTS.md) holds the conventions and `.claude/skills/build-coop-vr-feature` the steps for a new feature.

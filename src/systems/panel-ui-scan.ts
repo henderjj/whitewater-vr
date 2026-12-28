@@ -6,7 +6,7 @@ import { panels } from './panel-ui.js';
  * the whole scene and the camera every frame, into a new Set (its
  * `update`, @iwsdk/core dist/ui/ui.js). The scene holds over 3,000
  * objects, most of them the menus' elements, so the walk was the single
- * biggest per-frame cost measured (docs/perf-tools.md).
+ * biggest per-frame cost measured.
  *
  * The first version of this patch walked again every half second, which
  * left a 2 to 3 ms spike twice a second (headless, 2026-12-20): enough to

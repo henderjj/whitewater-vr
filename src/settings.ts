@@ -1,4 +1,5 @@
-import { clampCharacterHeight } from './sim/body-height.js';
+import type { BoatId, Seat } from './sim/canoe.js';
+import { WATER_LEVELS, type WaterLevel } from './sim/river.js';
 
 /**
  * Runtime settings, read once when the page loads: first the ones saved from
@@ -10,14 +11,10 @@ import { clampCharacterHeight } from './sim/body-height.js';
 export interface Settings {
   /** Requested XR frame rate; the nearest supported rate at or below is used. */
   hz: number;
-  /** One shadow-casting directional light limited to the play area. */
-  shadows: boolean;
   /** Fixed foveation, 0 (off) to 1 (maximum). */
   foveation: number;
   /** WebXR framebuffer scale; 1 is the browser default. */
   framebufferScale: number;
-  /** Loose physics blocks on the table. */
-  blocks: number;
   /** Show the perf HUD from the start. */
   hud: boolean;
   /** Crew room code to join on load (four letters), or '' to stay solo. */
@@ -47,19 +44,29 @@ export interface Settings {
    * the second player so one person can test the two-player parts.
    */
   bot: boolean;
-  /** Character height, m: the player's eyes are put at this height less 0.13 m when upright; 0 keeps their own (src/sim/body-height.ts). */
-  height: number;
-  /** Playing seated: the view is raised to a little under an average standing eye height. */
-  seated: boolean;
+  /** Which river to run (its id in src/sim/rivers.ts), how high the water is, and in which canoe. */
+  river: string;
+  level: WaterLevel;
+  boat: BoatId;
+  /** The seat this player likes. In a crew, the host's choice holds until both agree on another. */
+  seat: Seat;
+  /** Slower water and gentler turning. */
+  comfort: boolean;
+  /** What closes in round the view while the canoe spins: a dark ring, spray, or nothing. */
+  vignette: 'standard' | 'spray' | 'off';
+  /** The grip button holds the paddle while it is squeezed, or takes it and lets go with a press each. */
+  grip: 'hold' | 'toggle';
+  /** The river's and paddles' loudness, 0 to 1. */
+  sound: number;
+  /** Short tips in front of the player when there is something to do about it. */
+  tips: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   hz: 90,
-  shadows: false,
   foveation: 1,
   framebufferScale: 1,
-  blocks: 6,
-  hud: true,
+  hud: false,
   room: '',
   lobby: '',
   name: '',
@@ -72,8 +79,15 @@ export const DEFAULT_SETTINGS: Settings = {
   pinch: 2,
   label: '',
   bot: false,
-  height: 0,
-  seated: false,
+  river: 'lake',
+  level: 'medium',
+  boat: 'steady',
+  seat: 'bow',
+  comfort: false,
+  vignette: 'standard',
+  grip: 'hold',
+  sound: 1,
+  tips: true,
 };
 
 function num(params: URLSearchParams, key: string, fallback: number, min: number, max: number): number {
@@ -93,8 +107,8 @@ function bool(params: URLSearchParams, key: string, fallback: boolean): boolean 
   return raw === '1' || raw === 'true' || raw === 'on' || raw === '';
 }
 
-function voiceMode(raw: string | null, fallback: Settings['voice']): Settings['voice'] {
-  return raw === 'spatial' || raw === 'plain' || raw === 'off' ? raw : fallback;
+function oneOf<T extends string>(raw: string | null, options: readonly T[], fallback: T): T {
+  return options.includes(raw as T) ? (raw as T) : fallback;
 }
 
 export function parseSettings(search: string): Settings {
@@ -102,10 +116,8 @@ export function parseSettings(search: string): Settings {
   const d = DEFAULT_SETTINGS;
   return {
     hz: num(params, 'hz', d.hz, 60, 120),
-    shadows: bool(params, 'shadows', d.shadows),
     foveation: num(params, 'foveation', d.foveation, 0, 1),
     framebufferScale: num(params, 'fbscale', d.framebufferScale, 0.5, 1.5),
-    blocks: Math.round(num(params, 'blocks', d.blocks, 0, 30)),
     hud: bool(params, 'hud', d.hud),
     room: params.get('room') ?? d.room,
     lobby: params.get('lobby') ?? d.lobby,
@@ -113,19 +125,26 @@ export function parseSettings(search: string): Settings {
     netLag: num(params, 'netlag', d.netLag, 0, 2000),
     netJitter: num(params, 'netjitter', d.netJitter, 0, 1000),
     netLoss: num(params, 'netloss', d.netLoss, 0, 1),
-    voice: voiceMode(params.get('voice'), d.voice),
+    voice: oneOf(params.get('voice'), ['spatial', 'plain', 'off'], d.voice),
     voiceLoop: bool(params, 'voiceloop', d.voiceLoop),
     fist: num(params, 'fist', d.fist, 0.2, 0.95),
     pinch: num(params, 'pinch', d.pinch, 0, 6),
     label: (params.get('label') ?? d.label).slice(0, 40),
     bot: bool(params, 'bot', d.bot),
-    height: clampCharacterHeight(num(params, 'height', d.height, 0, 3)),
-    seated: bool(params, 'seated', d.seated),
+    river: (params.get('river') ?? d.river).slice(0, 24),
+    level: oneOf(params.get('level'), WATER_LEVELS, d.level),
+    boat: oneOf(params.get('boat'), ['steady', 'swift'], d.boat),
+    seat: oneOf(params.get('seat'), ['bow', 'stern'], d.seat),
+    comfort: bool(params, 'comfort', d.comfort),
+    vignette: oneOf(params.get('vignette'), ['standard', 'spray', 'off'], d.vignette),
+    grip: oneOf(params.get('grip'), ['hold', 'toggle'], d.grip),
+    sound: num(params, 'sound', d.sound, 0, 1),
+    tips: bool(params, 'tips', d.tips),
   };
 }
 
 /** Where the Settings menu keeps its choices, as a URL query string. */
-export const SAVED_SETTINGS_KEY = 'coop-vr.settings';
+export const SAVED_SETTINGS_KEY = 'whitewater.settings';
 
 /** The saved settings with the URL's on top, as one query string. */
 export function mergeSettings(saved: string, search: string): string {

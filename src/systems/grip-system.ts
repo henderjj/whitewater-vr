@@ -30,8 +30,8 @@ export interface GripState {
 
 /**
  * Grip for each hand this frame, from the controller's grip button or, with
- * hand tracking, from a fist or a pinch. The throwables (and any control you
- * add) read this instead of the grip button, so they work the same either way.
+ * hand tracking, from a fist or a pinch. The paddle, the bailer and the
+ * rescues read this instead of the grip button, so they work the same either way.
  */
 export const grip: Record<Side, GripState> = {
   left: { pressed: false, down: false, hand: false },
@@ -39,9 +39,9 @@ export const grip: Record<Side, GripState> = {
 };
 
 /**
- * What each hand is holding, by name, or null: 'block' while it holds a
- * block (ThrowablesSystem). Each control you add sets its own name while a
- * hand holds it and clears it on letting go; a hand that holds one can't
+ * What each hand is holding, by name, or null: 'paddle-top',
+ * 'paddle-low', 'bailer' or 'mate' (hauling the crewmate in). Whatever is
+ * added sets its own name while a hand holds it and clears it on letting go; a hand that holds one can't
  * pick anything else up. Map each name to a HoldKind in `holdKindOf`
  * (net-system.ts) so the crewmate sees the hand on the control.
  */

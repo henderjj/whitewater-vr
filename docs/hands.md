@@ -1,6 +1,6 @@
 # Hands
 
-Each player sees their own hands as low-poly gloves posed from the controllers or tracked hands, and sees the crewmate's the same way. No arms are drawn: elbow angles worked out from the hands never looked right in the headset. While a hand grips a handle it is drawn closed on the handle (grip locking). This note is how it was built in the game this template came from; the numbers are the ones in the code.
+Each player sees their own hands as low-poly gloves posed from the controllers or tracked hands, and sees the crewmate's the same way. Your own arms are not drawn, because elbows worked out from the hands never looked right up close. The crewmate is a whole seated paddler with arms, which reads well from a seat away ([graphics.md](graphics.md#canoe-and-paddlers)). While a hand grips a handle it is drawn closed on the handle (grip locking). The hands came from an earlier game; the numbers are the ones in the code.
 
 ## Controller models are never loaded
 
@@ -40,17 +40,17 @@ That gives the named poses for free: a flat hand (nothing held), a fist (grip an
 
 A procedurally built, flat-shaded skinned mesh per hand (`src/scene-assets/hand.scene-asset.ts`), like the rest of the low-poly models: a palm block with a knuckle ridge and a thumb heel, three box segments per finger and three for the thumb, each segment weighted fully to one bone (rigid skinning, which keeps the faceted look and needs no weight painting). Segments overlap past each joint so a bent joint shows no notch. 16 bones and about 300 triangles with the cuff and its band (the old glove was 124), one draw call per hand as before, coloured by vertex like the avatars. Built in code rather than loaded, so there is nothing to download and it can't fail to arrive. The gauntlet cuff ends in a narrow band of the player's coat colour, so the two players' hands are told apart. A fully curled finger bends 83°, 100° and 52° at its three joints; the thumb turns from lying out along the palm to across the front of the curled fingers. The left hand is the right one mirrored.
 
-The CPU cost is setting 15 bone rotations per hand per frame from three numbers; skinning runs on the GPU. The crewmate's hands take the three curls too: three bytes per hand at the end of the pose packet. A packet without them, from a page on an older build, draws fists. The practice crewmate's scripted hands are sent closed while they hold something and relaxed otherwise.
+The CPU cost is setting 15 bone rotations per hand per frame from three numbers; skinning runs on the GPU. The crewmate's hands take the three curls too: three bytes per hand at the end of the pose packet. A packet without them, from a page on an older build, draws fists. A scripted paddler's hands are sent closed while they hold something and relaxed otherwise.
 
-Pictures of each pose in the emulated headset: the XR test saves `artifacts/xr-hands-flat.png`, `-fist`, `-point` and `-thumbs-up` (CI uploads them with the test artifacts).
+Pictures of each pose in the emulated headset: the XR test saves `artifacts/xr-hands-flat.png` and `-fist` (CI uploads them with the test artifacts).
 
 Alternatives considered: morph targets per finger group (cheap, but blending straight lines between open and closed shortens fingers mid-curl), swapping between pre-built pose meshes (no smooth transitions) and the input-profile hand models (realistic rather than low-poly, a CDN download, and the same per-frame re-show bug as the controllers).
 
 ## Locking hands to what they hold
 
-While a hand grips a handle (a crank, a rope, a lever, a wheel: whatever the game adds), the hand is drawn on the handle instead of at the controller, closed round it. Built in `src/systems/hand-lock.ts`:
+While a hand grips the paddle, the bailer or the crewmate, the hand is drawn on the handle instead of at the controller, closed round it. Built in `src/systems/hand-lock.ts`:
 
-- **Where each control is held.** The system that owns each control registers a resolver for its `HoldKind`: the point on the handle's centre line the palm closes round, and which way the handle runs. In the airship, a crank was held along its rod, a rope at the point level with the real hand along the rope, a tiller at the middle of its grip.
+- **Where each control is held.** The system that owns each control registers a resolver for its `HoldKind`: the point on the handle's centre line the palm closes round, and which way the handle runs. The top hand is held across the paddle's T-grip, the lower one round the shaft level with the real hand (30 to 88 cm down). The kinds are PaddleTop 1, PaddleLow 2, Bailer 3 and Mate 4.
 - **How the hand sits on it.** The drawn hand goes so the handle runs through the middle of the closed fist (the hole the curled fingers make, which lies 47° off the controller's grip axis: `FIST_AXIS`), turned only as far as that takes, so it keeps the twist the player's real hand has about the handle. Which way round the hand holds a handle follows the controller, fixed when it takes hold. The fingers close.
 - **Easing.** Taking hold and letting go ease the drawn hand between the controller and the handle over 80 ms (smoothstep).
 - **Letting go.** A grip ends when the grip button is let go, and also when the real hand is more than 25 cm from what it holds: the grip then reads as released until the button is let go (`forcedRelease` in GripSystem), so the drawn hand never stretches far from the real one.

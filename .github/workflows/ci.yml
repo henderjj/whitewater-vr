@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-  # By hand (Actions → CI → Run workflow): everything, whatever changed.
+  # By hand (Actions → CI → Run workflow): everything, whatever changed, and on main
+  # the deploy too.
   workflow_dispatch:
 
 permissions:
@@ -277,12 +278,10 @@ jobs:
     # leaves a notice, so main stays green before Cloudflare is set up.
     # It names check's result itself: by default a job is skipped when any job
     # further up was skipped, as the tests are when main's files were already
-    # tested on their pull request. The template repository itself never
-    # deploys (and so neither does the game, which waits on this job); a
-    # repository made from it does.
+    # tested on their pull request.
     if: >-
-      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !github.event.repository.is_template && needs.check.result == 'success'
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.check.result == 'success'
     needs: check
     runs-on: ubuntu-latest
     outputs:
@@ -338,9 +337,11 @@ jobs:
   deploy:
     # Every main-branch build goes to GitHub Pages so a headset can open it by URL.
     # It runs after the lobby job so the build can point at the deployed lobby.
+    # Skipped until Pages is turned on for the repository (README.md, Putting
+    # it online); then run this workflow by hand, or merge anything.
     if: >-
-      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.check.result == 'success' && needs.lobby.result == 'success'
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.event.repository.has_pages && needs.check.result == 'success' && needs.lobby.result == 'success'
     needs: [check, lobby]
     runs-on: ubuntu-latest
     permissions:

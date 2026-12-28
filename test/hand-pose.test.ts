@@ -144,8 +144,8 @@ describe('finger curls in pose packets', () => {
   });
 
   it('stay small', () => {
-    // Six finger curls, what each hand holds, and where the feet are (repairs).
-    expect(POSE_PACKET_BYTES).toBe(POSE_PACKET_MIN_BYTES + 8);
+    // Six finger curls, and what each hand holds.
+    expect(POSE_PACKET_BYTES).toBe(POSE_PACKET_MIN_BYTES + 7);
   });
 
   it('interpolate between packets and stay within 0 to 1 when extrapolating', () => {

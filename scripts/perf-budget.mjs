@@ -31,14 +31,17 @@ const SAMPLE_SECONDS = 6;
 const UPDATE = process.argv.includes('--update');
 
 /**
- * The scenes, each in a fresh page: the start screen over the play area, and
- * a solo game with the start screen gone. Add a scene for each new part of
- * the game that draws a lot (a level, a battle), set up through its test
- * hook the way the browser tests do.
+ * The scenes, each in a fresh page: the start screen over the lake, and the
+ * easiest and the busiest river under way with both paddlers at work, with
+ * water, spray, gates and scenery in view. Add a scene for each new part of
+ * the game that draws a lot, set up through its test hook the way the
+ * browser tests do.
  */
+const PADDLE = "window.__startScreen.click('start-solo'); window.__paddle.stroke('forward', 'right')";
 const SCENES = [
-  { name: 'start', setup: null },
-  { name: 'play', setup: "window.__startScreen.click('start-solo')" },
+  { name: 'start', query: '', setup: null },
+  { name: 'willow', query: '&river=willow', setup: PADDLE },
+  { name: 'thunder', query: '&river=thunder&level=high', setup: PADDLE },
 ];
 
 /** What is counted, and what each means, for the report. */
@@ -126,7 +129,7 @@ async function measure(browser, scene) {
     if (m.type() === 'error') errors.push(m.text());
   });
   // The HUD off: it is drawn after the view and would be counted.
-  await page.goto(`${BASE}?hud=0`);
+  await page.goto(`${BASE}?hud=0${scene.query}`);
   await waitFor('the game to load', () => page.evaluate(() => (window.__net?.session.state ?? 'loading') !== 'loading'), 90000);
   if (scene.setup) await page.evaluate(scene.setup);
   // A moment for the scene's first frames.

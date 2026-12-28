@@ -1,9 +1,12 @@
 import { createSystem, type UIKitMLAsset, VisibilityState } from '@iwsdk/core';
 import { codeShown, crewScreen, type PlayMode, type StartPage, typeCode } from '../game-flow.js';
+import { game } from '../game-state.js';
 import { crewControls, onCrewChange } from '../net/crew-controls.js';
 import { makeRoomCode, normaliseRoomCode } from '../net/lobby-protocol.js';
-import { settings } from '../settings.js';
+import { saveSettings, settings } from '../settings.js';
+import { RIVERS } from '../sim/rivers.js';
 import { PanelUi } from './panel-ui.js';
+import { askRun } from './run-system.js';
 
 /** Where the start screen stands in VR: ahead of the head and a little below the eyes, m. */
 const DISTANCE = 1.0;
@@ -23,7 +26,7 @@ interface StartScreenDebug {
   click(id: string): boolean;
   text(id: string): string | undefined;
   shown(id: string): boolean;
-  /** Where the screen stands in VR, deck space. */
+  /** Where the screen stands in VR, canoe space. */
   position(): number[];
 }
 
@@ -36,9 +39,10 @@ export const startScreen = {
  * The start screen: how to play, chosen in VR with a controller ray (or on
  * the flat page with the mouse) instead of on the browser page before VR.
  *
- * - Play solo.
+ * - Which river to run first.
+ * - Play solo, with the computer paddler in the other seat.
  * - Solo with the practice crewmate: starts a crew and says how to bring the
- *   practice crewmate (a bot page on a PC, src/systems/crew-bot-system.ts)
+ *   practice crewmate (a bot page on a PC, `?bot=1`, src/systems/paddle-system.ts)
  *   into it.
  * - Start a crew: makes a four-letter code to give a friend.
  * - Join a crew: a keypad for the friend's code (letters on a keyboard type
@@ -70,6 +74,21 @@ export class StartScreenSystem extends createSystem({}) {
     const ui = new PanelUi(asset, entity, 'start-root', this.cleanupFuncs);
     this.ui = ui;
 
+    RIVERS.forEach((river, i) => {
+      ui.setText(`start-river-${i}`, river.name);
+      ui.on(`start-river-${i}`, () => {
+        settings.river = river.id;
+        saveSettings({ river: river.id });
+        if (game.config.river !== river.id) askRun('config', { river: river.id });
+        this.showRiver(i);
+      });
+    });
+    this.showRiver(
+      Math.max(
+        0,
+        RIVERS.findIndex((river) => river.id === game.config.river),
+      ),
+    );
     ui.on('start-solo', () => this.playAs('solo'));
     ui.on('start-practice', () => this.startCrew('practice'));
     ui.on('start-host', () => this.startCrew('host'));
@@ -183,6 +202,16 @@ export class StartScreenSystem extends createSystem({}) {
     }
   }
 
+  /** Mark river `i` as the one picked, and say what it is like. */
+  private showRiver(i: number): void {
+    const ui = this.ui;
+    RIVERS.forEach((_, k) => {
+      ui?.asset.getElementById(`start-river-${k}`)?.setProperties({ variant: k === i ? 'primary' : 'secondary' } as never);
+    });
+    const river = RIVERS[i];
+    ui?.setText('start-river-about', `${river.grade}. ${river.blurb}`);
+  }
+
   private playAs(mode: PlayMode): void {
     this.mode = mode;
     console.info(`[Start] playing ${mode}`);
@@ -238,6 +267,8 @@ export class StartScreenSystem extends createSystem({}) {
   }
 
   private render(): void {
+    // Nothing moves until the player is playing.
+    game.holding = this.page !== null;
     const ui = this.ui;
     if (ui == null) {
       return;

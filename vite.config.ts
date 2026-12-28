@@ -32,7 +32,6 @@ export default defineConfig({
     dedupe: ['three', '@pmndrs/uikit', '@pmndrs/uikit-horizon', '@pmndrs/uikit-lucide'],
   },
   optimizeDeps: {
-    exclude: ['@babylonjs/havok'],
     include: ['three', '@pmndrs/uikit', '@pmndrs/uikit-horizon', '@pmndrs/uikit-lucide', '@drawcall/uikitml'],
     esbuildOptions: { target: 'esnext' },
   },

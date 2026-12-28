@@ -1,10 +1,13 @@
 import { createSystem, Quaternion, Vector3, VisibilityState } from '@iwsdk/core';
 import { copyCurls, createFingerCurls, poseName } from '../sim/hand-pose.js';
-import { createAvatarHand, crewCoat } from '../scene-assets/avatar.scene-asset.js';
+import { createAvatarHand, crewCoat, PaddlerFigure } from '../scene-assets/avatar.scene-asset.js';
 import type { PosedHand } from '../scene-assets/hand.scene-asset.js';
 import { forcedRelease, handCurls, handUse } from './grip-system.js';
 import { LOCK_SLIP, LockedHand } from './hand-lock.js';
 import { crewLook, holdKindOf, NetSystem } from './net-system.js';
+import { paddling } from './paddle-system.js';
+import { seatView } from './seat-system.js';
+import { game } from '../game-state.js';
 import { frameDelta } from '../sim/frame-clock.js';
 
 const SIDES = ['left', 'right'] as const;
@@ -32,6 +35,8 @@ export class OwnHandsSystem extends createSystem({}) {
   private locks = { left: new LockedHand('left'), right: new LockedHand('right') };
   /** The fingers as drawn: the player's, closed round anything they hold. */
   private curls = { left: createFingerCurls(), right: createFingerCurls() };
+  /** This player's whole body, for the flat page's view from behind; made when first wanted. */
+  private self: PaddlerFigure | null = null;
   private net: NetSystem | undefined;
 
   init(): void {
@@ -79,22 +84,63 @@ export class OwnHandsSystem extends createSystem({}) {
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
     for (const side of SIDES) {
       const hand = this.hands[side].mesh;
-      hand.visible = immersive && this.input.xr.getPrimaryInputSource(side) !== undefined;
+      // Hands worked by the keyboard or a test are drawn where the script puts them.
+      const script = paddling.scripted ? paddling.pose : null;
+      hand.visible = script !== null || (immersive && this.input.xr.getPrimaryInputSource(side) !== undefined);
       if (hand.visible) {
-        const grip = this.player.gripSpaces[side];
-        grip.updateWorldMatrix(true, false);
-        grip.matrixWorld.decompose(this.gripPos, this.gripQuat, this.scale);
-        const curls = copyCurls(handCurls[side], this.curls[side]);
+        let kind = holdKindOf(handUse[side]);
+        if (script) {
+          const p = script[side];
+          this.gripPos.set(p.px, p.py, p.pz);
+          this.gripQuat.set(p.qx, p.qy, p.qz, p.qw);
+          kind = side === 'left' ? script.holds & 15 : script.holds >> 4;
+        } else {
+          const grip = this.player.gripSpaces[side];
+          grip.updateWorldMatrix(true, false);
+          grip.matrixWorld.decompose(this.gripPos, this.gripQuat, this.scale);
+        }
+        const curls = copyCurls(script ? (side === 'left' ? script.leftFingers : script.rightFingers) : handCurls[side], this.curls[side]);
         const lock = this.locks[side];
-        const kind = holdKindOf(handUse[side]);
         lock.update(dt, kind, this.gripPos, this.gripQuat, hand.position, hand.quaternion, curls);
-        if (lock.strain > LOCK_SLIP) {
+        if (lock.strain > LOCK_SLIP && !script) {
           forcedRelease[side] = true;
         }
         this.hands[side].pose(curls);
       }
     }
+    this.showSelf();
     this.net ??= this.world.getSystem(NetSystem);
     this.net?.lockCrewHands(dt);
+  }
+
+  /** Seen from behind (V on the flat page), this player has a body like the crewmate's. */
+  private showSelf(): void {
+    const pose = paddling.pose;
+    const show = seatView.chase && pose !== null && !this.world.session;
+    if (!show) {
+      this.self?.setVisible(false, false, false);
+      return;
+    }
+    if (this.self === null) {
+      // oxlint-disable-next-line house/no-update-allocation -- once, the first time the view from behind is used
+      this.self = new PaddlerFigure(this.shownColor, 'Own');
+      for (const mesh of this.self.meshes) this.world.createTransformEntity(mesh);
+    }
+    const f = this.self;
+    f.seat = game.mySeat;
+    f.swimming = game.sim.overboard === f.seat;
+    const h = pose.head;
+    f.head.position.set(h.px, h.py, h.pz);
+    f.head.quaternion.set(h.qx, h.qy, h.qz, h.qw);
+    f.poseBody(0);
+    for (const side of SIDES) {
+      const from = this.hands[side].mesh;
+      f.hands[side].mesh.position.copy(from.position);
+      f.hands[side].mesh.quaternion.copy(from.quaternion);
+      f.hands[side].pose(this.curls[side]);
+      from.visible = false;
+    }
+    f.setVisible(true, true, true);
+    f.reach();
   }
 }

@@ -1,14 +1,18 @@
 import { createSystem, InputComponent, type UIKitMLAsset, VisibilityState } from '@iwsdk/core';
-import { heightShown, menuCrewLine, stepHeight } from '../game-flow.js';
+import { menuCrewLine } from '../game-flow.js';
+import { game, type RunConfig } from '../game-state.js';
 import { changeSetting, LIVE_ITEMS, MAX_OPTIONS, onSettingChange } from '../live-settings.js';
 import { crewControls, onCrewChange } from '../net/crew-controls.js';
 import { CREW_COLORS } from '../scene-assets/avatar.scene-asset.js';
-import { settings } from '../settings.js';
-import { DEFAULT_CHARACTER_HEIGHT, EYES_BELOW_TOP, MAX_CHARACTER_HEIGHT, MIN_CHARACTER_HEIGHT } from '../sim/body-height.js';
-import { body, chooseBody } from './body-height-system.js';
-import { OPEN_MENU_EVENT } from './net-system.js';
+import { saveSettings, settings } from '../settings.js';
+import type { BoatId, Seat } from '../sim/canoe.js';
+import { BOATS } from '../sim/canoe.js';
+import type { WaterLevel } from '../sim/river.js';
+import { RIVERS } from '../sim/rivers.js';
+import { netLink, OPEN_MENU_EVENT } from './net-system.js';
 import { PanelUi } from './panel-ui.js';
-import { resetBlocks, restartGame } from './game-system.js';
+import { askRun, wishFor } from './run-system.js';
+import { seatView } from './seat-system.js';
 import { startScreen } from './start-screen-system.js';
 
 /** Where the menu stands in VR when opened: ahead of the head and a little below the eyes, m. */
@@ -34,7 +38,14 @@ interface ChoiceRow {
 
 const yesNo = (on: boolean) => (on ? '1' : '0');
 
-/** The rows of choice buttons: the crew's, standing or seated play, then the live settings. */
+/** Change the river, the water or the canoe: a new run, for both players. */
+function changeRun(change: Partial<RunConfig>): void {
+  askRun('config', change);
+  Object.assign(settings, change);
+  saveSettings(change as Record<string, string>);
+}
+
+/** The rows of choice buttons: the run's, the crew's, this player's seat and comfort, then the live settings. */
 const CHOICE_ROWS: readonly ChoiceRow[] = [
   {
     id: 'mic',
@@ -61,14 +72,52 @@ const CHOICE_ROWS: readonly ChoiceRow[] = [
     choose: (value) => crewControls.setCrewMuted(value === '1'),
   },
   {
-    id: 'seated',
-    label: 'Playing',
+    id: 'river',
+    label: 'River',
+    options: RIVERS.map((river) => [river.id, river.name.split(' ')[0]] as const),
+    current: () => game.config.river,
+    choose: (value) => changeRun({ river: value }),
+  },
+  {
+    id: 'level',
+    label: 'Water',
     options: [
-      ['0', 'Standing'],
-      ['1', 'Seated'],
+      ['low', 'Low'],
+      ['medium', 'Medium'],
+      ['high', 'High'],
     ],
-    current: () => yesNo(body.choice.seated),
-    choose: (value) => chooseBody({ height: body.choice.height, seated: value === '1' }),
+    current: () => game.config.level,
+    choose: (value) => changeRun({ level: value as WaterLevel }),
+  },
+  {
+    id: 'boat',
+    label: 'Canoe',
+    options: [
+      ['steady', `${BOATS.steady.name} (steady)`],
+      ['swift', `${BOATS.swift.name} (fast)`],
+    ],
+    current: () => game.config.boat,
+    choose: (value) => changeRun({ boat: value as BoatId }),
+  },
+  {
+    id: 'seat',
+    label: 'Seat',
+    options: [
+      ['bow', 'Bow (front)'],
+      ['stern', 'Stern (back)'],
+    ],
+    current: () => game.mySeat,
+    choose: (value) => wishFor({ seat: value as Seat }),
+  },
+  {
+    id: 'comfort',
+    label: 'Gentle river',
+    options: [
+      ['0', 'Off'],
+      ['1', 'On'],
+    ],
+    current: () => yesNo(game.wish.comfort),
+    choose: (value) => wishFor({ comfort: value === '1' }),
   },
   ...LIVE_ITEMS.map((item): ChoiceRow => ({
     id: item.key,
@@ -78,11 +127,6 @@ const CHOICE_ROWS: readonly ChoiceRow[] = [
     choose: (value) => changeSetting(item, value),
   })),
 ];
-
-/** The player's own height, m, from their upright eyes in VR (NaN before it is measured). */
-function ownHeight(): number {
-  return body.eye - body.offset + EYES_BELOW_TOP;
-}
 
 interface GameMenuDebug {
   readonly open: boolean;
@@ -99,22 +143,24 @@ interface GameMenuDebug {
  * The game menu, opened and closed with Y on the left controller (the menu
  * button, ≡, does it too where the browser passes it on; SteamVR and others
  * often keep it), or M or the panel's Game menu button on the flat page.
- * Nothing pauses while it is open. It stands in front of the player where
+ * Playing solo the river waits while it is open; with a crewmate it doesn't. It stands in front of the player where
  * they were looking when they opened it. Every setting shows all its
  * choices, the one in effect highlighted, so one press picks any of them:
  *
+ * - River: which one, how high the water is, which canoe, start again;
  * - Crew (only in a crew): the crew's state, this player's microphone on or
  *   muted, and the crewmate's voice on or muted (for this player only);
- * - You: coat colour as swatches, standing or seated play, and character
- *   height in 5 cm steps or the player's own;
- * - Sound and view: the settings that apply straight away (LIVE_ITEMS,
+ * - You: jacket colour as swatches, seat, how the paddle is held, recentre;
+ * - Comfort, sound and view: the settings that apply straight away (LIVE_ITEMS,
  *   src/live-settings.ts), kept in this browser;
- * - Game: start again; Practice: shortcuts straight to a situation to test;
+ * - Practice: shortcuts straight to a situation to test;
  * - Back to start screen (leaves any crew) and Exit VR.
  */
 export class GameMenuSystem extends createSystem({}) {
   private ui: PanelUi | null = null;
   private open = false;
+  private shownConfig: RunConfig | null = null;
+  private shownSeat: Seat | null = null;
   private selected = new Map<string, boolean>();
 
   init(): void {
@@ -152,37 +198,23 @@ export class GameMenuSystem extends createSystem({}) {
         this.render();
       });
     });
-    const step = (direction: 1 | -1) => {
-      const height = stepHeight(
-        body.choice.height,
-        ownHeight(),
-        direction,
-        MIN_CHARACTER_HEIGHT,
-        MAX_CHARACTER_HEIGHT,
-        DEFAULT_CHARACTER_HEIGHT,
-      );
-      chooseBody({ height, seated: body.choice.seated });
-      this.render();
-    };
-    ui.on('height-down', () => step(-1));
-    ui.on('height-up', () => step(1));
-    ui.on('height-own', () => {
-      chooseBody({ height: 0, seated: body.choice.seated });
-      this.render();
-    });
     ui.on('menu-start', () => {
       this.setOpen(false);
       startScreen.show();
     });
-    ui.on('menu-restart', () => {
-      this.setOpen(false);
-      restartGame();
-    });
+    const press = (id: string, act: () => void) =>
+      ui.on(id, () => {
+        this.setOpen(false);
+        act();
+      });
+    press('menu-restart', () => askRun('restart'));
+    press('menu-recentre', () => seatView.recentre());
     // Practice shortcuts: one per feature, straight to the situation a headset check needs.
-    ui.on('menu-blocks', () => {
-      this.setOpen(false);
-      resetBlocks();
-    });
+    press('menu-eddy', () => askRun('eddy'));
+    press('menu-pin', () => askRun('pin'));
+    press('menu-fall', () => askRun('fall'));
+    press('menu-fill', () => askRun('fill'));
+    press('menu-capsize', () => askRun('capsize'));
     ui.on('menu-exit', () => {
       this.setOpen(false);
       this.world.exitXR();
@@ -233,6 +265,12 @@ export class GameMenuSystem extends createSystem({}) {
   }
 
   update(): void {
+    // A change of river, water, canoe or seat takes effect in the dark a moment after the press, or on the crewmate's say.
+    if (this.open && (game.config !== this.shownConfig || game.mySeat !== this.shownSeat)) {
+      this.shownConfig = game.config;
+      this.shownSeat = game.mySeat;
+      this.render();
+    }
     const left = this.input.xr.gamepads.left;
     if (left && (left.getButtonDown(InputComponent.Y_Button) || left.getButtonDown(InputComponent.Menu))) {
       this.setOpen(!this.open);
@@ -248,6 +286,7 @@ export class GameMenuSystem extends createSystem({}) {
       return;
     }
     this.open = open;
+    game.menuOpen = open;
     if (open) {
       this.render();
       if (this.world.visibilityState.peek() !== VisibilityState.NonImmersive) {
@@ -280,9 +319,13 @@ export class GameMenuSystem extends createSystem({}) {
       });
     }
     CREW_COLORS.forEach((_, i) => this.select(`coat-${i}`, i === c.color));
-    const own = body.choice.height <= 0;
-    ui.setText('height-value', heightShown(body.choice.height, ownHeight()));
-    this.select('height-own', own);
+    const wants = netLink.connected && game.crewWish !== null && game.crewWish.seat === game.mySeat;
+    const asked = netLink.connected && !wants && game.wish.seat !== game.mySeat;
+    ui.show('menu-seat-note', wants || asked);
+    ui.setText(
+      'menu-seat-note',
+      wants ? 'Your crewmate would like your seat: pick the other one to swap.' : 'You swap when your crewmate picks yours.',
+    );
   }
 
   /** Show choice `id` as the one in effect, or not. */

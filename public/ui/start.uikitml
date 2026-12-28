@@ -92,23 +92,41 @@
     gap: 10px;
     justify-content: center;
   }
+
+  .river {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    justify-content: center;
+    text-align: center;
+  }
 </style>
 <Panel id="start-root" class="root">
-  <div class="title">Co-op VR Starter</div>
+  <div class="title">Whitewater</div>
   <Divider></Divider>
 
   <div id="start-home" class="page">
-    <div class="text">How do you want to play?</div>
+    <div class="text">Pick a river</div>
+    <div class="row">
+      <Button id="start-river-0" class="river" size="sm" variant="secondary">River</Button>
+      <Button id="start-river-1" class="river" size="sm" variant="secondary">River</Button>
+    </div>
+    <div class="row">
+      <Button id="start-river-2" class="river" size="sm" variant="secondary">River</Button>
+      <Button id="start-river-3" class="river" size="sm" variant="secondary">River</Button>
+    </div>
+    <div id="start-river-about" class="hint">Still water to learn on.</div>
+    <div class="text">How do you want to paddle?</div>
     <Button id="start-solo" class="choice" variant="primary">
       <ButtonLabel>
         Play solo
-        <ButtonLabelSubtext class="choice-subtext">Play on your own.</ButtonLabelSubtext>
+        <ButtonLabelSubtext class="choice-subtext">A computer paddler takes the other seat.</ButtonLabelSubtext>
       </ButtonLabel>
     </Button>
     <Button id="start-practice" class="choice" variant="secondary">
       <ButtonLabel>
-        Solo with the practice crewmate
-        <ButtonLabelSubtext class="choice-subtext">A bot on a PC page plays your crewmate.</ButtonLabelSubtext>
+        Two pages: practice crewmate
+        <ButtonLabelSubtext class="choice-subtext">A second page on a PC joins as your crewmate, for testing.</ButtonLabelSubtext>
       </ButtonLabel>
     </Button>
     <Button id="start-host" class="choice" variant="secondary">
@@ -123,7 +141,7 @@
         <ButtonLabelSubtext class="choice-subtext">Type your friend's code.</ButtonLabelSubtext>
       </ButtonLabel>
     </Button>
-    <div id="start-home-hint" class="hint">While you play, Y on the left controller opens the game menu, and X shows the perf HUD.</div>
+    <div id="start-home-hint" class="hint">While you play, Y on the left controller (M on a keyboard) opens the menu.</div>
   </div>
 
   <div id="start-join-page" class="page" style="display: none">

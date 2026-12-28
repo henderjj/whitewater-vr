@@ -1,0 +1,32 @@
+# Decisions
+
+Why the game is the way it is. The agreed design is the [Whitewater Canoe concept](https://claude.ai/artifact/8a8rfvBKLuawj7ZEfjMyXi). Add a line here whenever a choice would puzzle someone later.
+
+## From the design doc (agreed 27 December 2026)
+
+| Decision | Why |
+| --- | --- |
+| Forgiving paddling: read what the stroke is for, cap its push | Full simulation is hard to teach, uncomfortable and tiring |
+| Seated or kneeling, never standing; eyes always 1.0 m above the floor | One paddle length then suits everyone |
+| Capsize costs 15 seconds and goes back to the last eddy | It hurts without ending the run |
+| Rivers are built by hand from reusable pieces | Each piece brings its own current and foam |
+| Solo play with a computer paddler who never steers | Steering stays the players' job |
+| The canoe stays still and the river moves | Both players and everything aboard stay steady |
+
+## While building
+
+| Decision | Why |
+| --- | --- |
+| Built on past steps 1 and 2 without waiting for a headset check | John asked for as much as possible; the checks are listed in [progress.md](progress.md) |
+| The template is only the co-op base: its blocks, hoop, throwing, deck walking, height setting and physics engine are gone | They are not part of this game, and the physics engine was a large download nothing used. Loose cargo would bring it back |
+| A bag can be hooked with the blade as well as grabbed | Floating bags are often out of arm's reach, and letting go of the paddle in current costs a lot |
+| A swimmer climbs back after 12 seconds if nobody helps | A run must never get stuck |
+| Pins last until both work her free, with no timeout | It is the main stop-and-work-together moment, and the computer paddler does its half |
+| Comfort mode if either player wants it, a seat swap only if both do | See [networking.md](networking.md#who-decides) |
+| Solo, the river stops while the menu is open; with a crewmate it doesn't | Nobody else is waiting on you when alone |
+| Forward strokes turn less and corrective strokes more than for real | A new pair otherwise zigzags |
+| The waves' rhythm is sent by the host | Both canoes then rock together |
+| Tracked hands can hold the paddle, though controllers are what it is made for | It costs nothing, and lets a player without controllers look around |
+| Perf HUD off by default | It is for testing |
+| Best times are per river, water level and canoe, kept on each player's own device | No server, no accounts |
+| Every river must be finished by two scripted paddlers at every level in both canoes before it ships | It catches a blocked river without a playtest |

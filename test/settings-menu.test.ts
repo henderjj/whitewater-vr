@@ -5,12 +5,12 @@ import { DEFAULT_SETTINGS, mergeSettings, parseSettings } from '../src/settings.
 
 describe('start-up settings', () => {
   it('saves only the choices that differ from the defaults', () => {
-    expect(menuQuery({ voice: 'spatial', shadows: '1' })).toBe('shadows=1');
-    expect(menuQuery({ voice: 'spatial', shadows: '0' })).toBe('');
+    expect(menuQuery({ voice: 'plain' })).toBe('voice=plain');
+    expect(menuQuery({ voice: 'spatial' })).toBe('');
   });
 
   it('keeps the in-game settings saved before', () => {
-    expect(menuQuery({ voice: 'plain', shadows: '0' }, 'hud=0&shadows=1&hz=72')).toBe('hud=0&hz=72&voice=plain');
+    expect(menuQuery({ voice: 'plain' }, 'hud=1&voice=off&hz=72')).toBe('hud=1&hz=72&voice=plain');
   });
 
   it('lets the URL win over the saved settings', () => {
