@@ -55,6 +55,8 @@ export class ComputerPaddler {
     const arm = this.arm;
     this.sincePartner += dt;
     // Keep time with the player: note each stroke as it lands, and copy what it does once that is clear.
+    // A new run starts the count again: that is not a stroke.
+    if (blade.strokes < this.lastStrokes) this.lastStrokes = blade.strokes;
     if (blade.strokes !== this.lastStrokes) {
       if (this.sincePartner < MAX_PERIOD * 1.3) {
         this.partnerPeriod += (Math.max(MIN_PERIOD, Math.min(MAX_PERIOD, this.sincePartner)) - this.partnerPeriod) * 0.5;

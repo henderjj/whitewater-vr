@@ -275,12 +275,14 @@ export class RunSystem extends createSystem({}) {
         break;
       case 'fall':
         game.practised = true;
+        game.moored = false;
         sim.overboard = seat;
         sim.overboardSide = 1;
         sim.haul = 0;
         break;
       case 'fill':
         game.practised = true;
+        game.moored = false;
         sim.water = WATER_FULL * 0.6;
         break;
       case 'capsize':

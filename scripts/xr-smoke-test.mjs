@@ -8,22 +8,21 @@
  *  0. enters an immersive session, picks Play solo on the start screen with
  *     a controller ray, and works the game menu (Y) with the ray;
  *  1. checks this player's own hands are drawn and posed by the controller
- *     (flat, fist, point, thumbs-up);
- *  1b. walks the deck with the thumbstick from off the room's centre and
- *     checks the head stops at the rails, then snap turns about the head;
- *  1c. picks a character height and seated play and checks the eyes and
- *     hands are raised to it;
+ *     (open and closed; pointing and thumbs-up are unit-tested), and that
+ *     sitting down puts the eyes over the seat, facing the bow;
  *  2. checks the 90 Hz request ran and the platform report (spike S8);
- *  3. checks the blocks rest on the table;
- *  4. grabs a block with the right controller's squeeze, lifts and drops it,
- *     and pulls one out of a pile without flinging the others;
- *  5. throws a block through the hoop (a scripted hand) and checks the score,
- *     then restarts from the game menu;
- *  6. switches to tracked hands (spike S9) and picks up a block with a pinch;
- *  7. checks the perf CSV has rows, then re-enters XR with the frame-rate
- *     API removed, as desktop Chrome and Edge over Link may have it, and
- *     checks the game measures the refresh rate instead; IWSDK's controller
- *     models never loaded and no console errors were logged.
+ *  3. takes the paddle with both grips and checks the gloves are on it;
+ *  4. paddles off from the bank with the controllers, the computer paddler
+ *     joining in;
+ *  5. bails with the jug;
+ *  6. to 8. is pinned on a rock, thrown out and capsized (the menu's
+ *     Practice buttons), and recovers from each;
+ *  9. finishes a run, reads the result and restarts from the menu;
+ *  10. takes the paddle with tracked hands (spike S9);
+ *  11. and 12. checks the perf CSV has rows, then re-enters XR with the
+ *     frame-rate API removed, as desktop Chrome and Edge over Link may have
+ *     it, and checks the game measures the refresh rate instead; IWSDK's
+ *     controller models never loaded and no console errors were logged.
  *
  * Add a numbered step for each feature you add (see the building skill in
  * .claude/skills/), with a screenshot where it helps a review.
@@ -73,12 +72,8 @@ function ask(request) {
   return JSON.parse(text);
 }
 
-// Mirrors src/sim/play-area.ts and src/scene-assets/deck.scene-asset.ts.
-const DECK_HALF_WIDTH = 1.5;
-const DECK_HALF_LENGTH = 2.0;
-const TABLE = { x: 0, z: -1.2, height: 0.8, halfW: 0.5, halfD: 0.25 };
-const HOOP = { x: 0, y: 2.0, z: -2.6 };
-const BLOCK_COUNT = 6;
+// Mirrors src/sim/canoe.ts: the bow paddler's eyes (a new player sits in the bow).
+const SEAT = { y: 1.0, z: -1.35 };
 const SQUEEZE = 1; // gamepad button index for proximity grab
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -202,21 +197,6 @@ async function waitFor(label, fn, timeoutMs = 60000, intervalMs = 500) {
   throw lastError?.stalled ? stalled(message) : new Error(message);
 }
 
-function findEntity(name) {
-  const { result } = iwsdk(['ecs', 'find'], { namePattern: name, limit: 5 });
-  return result.entities.find((entity) => entity.name === name);
-}
-
-function position(entityIndex) {
-  const { result } = iwsdk(['ecs', 'query'], { entityIndex, components: ['Transform'] });
-  return result.components.find((c) => c.componentId === 'Transform').values.position;
-}
-
-function grabbedNames() {
-  const { result } = iwsdk(['ecs', 'find'], { withComponents: ['Grabbed'], limit: 10 });
-  return result.entities.map((entity) => entity.name);
-}
-
 /**
  * Controller poses are in the XR origin's space; the origin can drift from the
  * world origin (locomotion), so convert world targets into it.
@@ -227,9 +207,6 @@ function toOrigin(p) {
 }
 
 const fmt = (p) => p.map((v) => v.toFixed(3)).join(', ');
-const onTable = (p) =>
-  Math.abs(p[0] - TABLE.x) < TABLE.halfW && Math.abs(p[2] - TABLE.z) < TABLE.halfD && p[1] > TABLE.height && p[1] < TABLE.height + 0.3;
-const aboard = (p) => Math.abs(p[0]) < DECK_HALF_WIDTH + 0.05 && Math.abs(p[2]) < DECK_HALF_LENGTH + 0.05 && p[1] > -0.02 && p[1] < 2.5;
 
 async function ensureRuntime() {
   console.log('Starting (or attaching to) the headless dev runtime...');
@@ -367,8 +344,8 @@ async function menuPointer() {
  * 0. The start screen stands in front of the player as VR starts, and a
  *    controller ray picks Play solo on it, after which nothing is left in
  *    front of them. Y on the left controller opens the game menu in front
- *    of them, the ray turns the perf HUD off and on again, picks seated
- *    play, steps the height and picks a coat, and another press closes it.
+ *    of them, the ray turns the perf HUD on and off again, picks a
+ *    water level and a coat, and another press closes it.
  */
 async function startScreenAndMenu() {
   const start = await waitFor(
@@ -405,22 +382,15 @@ async function startScreenAndMenu() {
   iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-game-menu.png'], {});
   await menuPointer();
   const hud = () => evalInApp('({ on: window.__settings.hud, offLit: window.__gameMenu.selected("row-hud-1") })');
-  await rayClick(elementPosition('menu-panel', 'row-hud-1'));
-  const off = hud();
   await rayClick(elementPosition('menu-panel', 'row-hud-0'));
   const on = hud();
-  const seatedNow = () => evalInApp('window.__body.state.choice.seated');
-  await rayClick(elementPosition('menu-panel', 'row-seated-1'));
-  const seated = seatedNow();
-  await rayClick(elementPosition('menu-panel', 'row-seated-0'));
-  const standing = !seatedNow();
-  const heightNow = () => evalInApp('window.__body.state.choice.height');
-  await rayClick(elementPosition('menu-panel', 'height-up'));
-  const up1 = heightNow();
-  await rayClick(elementPosition('menu-panel', 'height-up'));
-  const up2 = heightNow();
-  await rayClick(elementPosition('menu-panel', 'height-own'));
-  const own = heightNow();
+  await rayClick(elementPosition('menu-panel', 'row-hud-1'));
+  const off = hud();
+  const config = () => evalInApp('({ level: window.__run.game.config.level, lit: window.__gameMenu.selected("row-level-2") })');
+  await rayClick(elementPosition('menu-panel', 'row-level-2'));
+  const high = await waitFor('high water', () => config().lit && config(), 8000).catch(config);
+  await rayClick(elementPosition('menu-panel', 'row-level-1'));
+  const medium = await waitFor('medium water', () => !config().lit && config(), 8000).catch(config);
   const swatches = () =>
     evalInApp(
       `(() => { const a = window.__debug.world.getSceneObject('menu-panel'); const out = []; for (let i = 0; i < 8; i++) { const e = a.getElementById('coat-' + i); const size = e.size.peek(); out.push({ ring: String(e.properties.peek().borderColor) !== 'rgba(0, 0, 0, 0)', round: Math.abs(size[0] - size[1]) < 0.5 }); } return out; })()`,
@@ -437,14 +407,14 @@ async function startScreenAndMenu() {
     `ringed ${ringed.join(', ') || 'none'}, ${coats.filter((c) => !c.round).length} not round`,
   );
   check(
-    'Y opens the game menu in front of the player, its ray turns the perf HUD off and on, and it closes again',
+    'Y opens the game menu in front of the player, its ray turns the perf HUD on and off, and it closes again',
     opened.open && opened.at[2] < -0.5 && opened.exit && !off.on && off.offLit && on.on && !on.offLit && !closed,
-    `opened ${opened.open} at ${fmt(opened.at)}, HUD ${off.on ? 'on' : 'off'} then ${on.on ? 'on' : 'off'}, closed ${!closed}`,
+    `opened ${opened.open} at ${fmt(opened.at)}, HUD ${on.on ? 'on' : 'off'} then ${off.on ? 'on' : 'off'}, closed ${!closed}`,
   );
   check(
-    'The game menu picks seated or standing play, and steps the character height 5 cm at a time',
-    seated && standing && up1 > 0 && Math.abs(up2 - up1 - 0.05) < 1e-6 && own === 0,
-    `seated ${seated}, standing ${standing}, height ${up1} then ${up2} m, then ${own === 0 ? 'their own' : own}`,
+    'The game menu changes the water level, and lights the one in effect',
+    high.level === 'high' && high.lit && medium.level === 'medium' && !medium.lit,
+    `${JSON.stringify(high)} then ${JSON.stringify(medium)}`,
   );
 
   // B on the right controller closes the menu too.
@@ -532,8 +502,8 @@ async function main() {
     `shown: ${ownHands.shown.join(', ') || 'none'}, right at ${fmt(ownHands.right)}`,
   );
   // 1a. Phase 3 posed hands: the fingers follow the controller's trigger,
-  //     grip and touch sensors. A picture of each named pose, held up in
-  //     front of the face against the sky.
+  //     grip and touch sensors. A picture of each, held up in front
+  //     of the face against the sky.
   iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0.5, y: 1.6, z: 0 } });
   iwsdk(['xr', 'look-at'], { device: 'headset', target: { x: 2, y: 1.75, z: 0 } });
   iwsdk(['xr', 'set-transform'], {
@@ -558,16 +528,6 @@ async function main() {
       { index: 1, value: 1 },
       { index: 2, value: 0, touched: true },
     ],
-    point: [
-      { index: 0, value: 0, touched: false },
-      { index: 1, value: 1 },
-      { index: 2, value: 0, touched: true },
-    ],
-    'thumbs-up': [
-      { index: 0, value: 1, touched: true },
-      { index: 1, value: 1 },
-      { index: 2, value: 0, touched: false },
-    ],
   };
   // Touch something first: until a controller reports a touch, its sensors
   // count as unknown and the hand rests on the controller.
@@ -590,7 +550,7 @@ async function main() {
     iwsdk(['browser', 'screenshot', '--output-file', `artifacts/xr-hands-${name}.png`], {});
   }
   check(
-    'The controllers pose the hands: flat, fist, pointing and thumbs-up',
+    'The controllers pose the hands: open, and closed on what they squeeze',
     posesSeen.every((line) => {
       const [name, seen] = line.split(': ');
       return seen === `${name}/${name}`;
@@ -609,107 +569,31 @@ async function main() {
   }
   iwsdk(['xr', 'set-device-state'], {});
 
-  // 1b. Thumbstick walking stops the head at the rails wherever the player
-  //     stands in their room: here 0.8 m behind and 0.5 m left of its middle.
-  const walk = evalInApp('window.__deckWalk.bounds');
-  const walkHead = () => evalInApp('window.__deckWalk.head()');
-  const thumbstick = (device, x, y) =>
-    iwsdk(['xr', 'set-gamepad-state'], {
-      device,
-      axes: [
-        { index: 0, value: x },
-        { index: 1, value: y },
-      ],
-    });
-  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: -0.5, y: 1.6, z: 0.8 } });
-  iwsdk(['xr', 'look-at'], { device: 'headset', target: { x: -0.5, y: 1.4, z: -3 } });
+  // 1b. Sitting: wherever the player sits in their room and whichever way
+  //     they face, Sit here again puts their eyes over the seat, facing the bow.
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0.7, y: 1.21, z: 0.5 }, orientation: { pitch: 0, yaw: 35, roll: 0 } });
   await sleep(300);
-  thumbstick('controller-left', 0, -1);
-  const atBow = await waitFor(
-    'walk to the far end',
-    () => {
-      const p = walkHead();
-      return p[2] < -walk.halfLength + 0.01 && p;
-    },
-    8000,
-  ).catch(() => walkHead());
-  thumbstick('controller-left', 1, 0);
-  const atStarboard = await waitFor(
-    'walk to the right rail',
-    () => {
-      const p = walkHead();
-      return p[0] > walk.halfWidth - 0.01 && p;
-    },
-    8000,
-  ).catch(() => walkHead());
-  await sleep(500);
-  const stopped = walkHead();
-  thumbstick('controller-left', 0, 0);
-  check(
-    'Walking takes the head to the far and right rails from off the room centre, and no further',
-    Math.abs(atBow[2] + walk.halfLength) < 0.02 &&
-      Math.abs(stopped[0] - walk.halfWidth) < 0.02 &&
-      Math.abs(stopped[2] + walk.halfLength) < 0.02,
-    `head at the far end ${fmt(atBow)}, at the right rail ${fmt(atStarboard)}, stopped at ${fmt(stopped)}; bounds ±${walk.halfWidth} × ±${walk.halfLength}`,
+  evalInApp('(window.__seat.recentre(), true)');
+  await sleep(300);
+  await waitFor('the seat to be measured', () => !evalInApp('window.__seat.measuring'), 20000);
+  const seated = evalInApp(
+    '({ head: window.__seat.head(), ahead: window.__debug.world.player.head.getWorldDirection(window.__debug.world.player.position.clone()).toArray() })',
   );
-  thumbstick('controller-right', 1, 0);
-  await sleep(300);
-  thumbstick('controller-right', 0, 0);
-  const snapped = { head: walkHead(), yaw: evalInApp('window.__debug.world.player.rotation.y') };
+  // An object's own forward is +Z in Three.js; the head looks along -Z.
   check(
-    'Snap turning turns about the head',
-    Math.abs(snapped.yaw + Math.PI / 4) < 0.01 && Math.hypot(snapped.head[0] - stopped[0], snapped.head[2] - stopped[2]) < 0.01,
-    `yaw ${((snapped.yaw * 180) / Math.PI).toFixed(0)}°, head moved ${(Math.hypot(snapped.head[0] - stopped[0], snapped.head[2] - stopped[2]) * 100).toFixed(1)} cm`,
+    'Sitting down puts the eyes a metre above the canoe floor over the seat, facing the bow',
+    Math.abs(seated.head[0]) < 0.02 &&
+      Math.abs(seated.head[1] - SEAT.y) < 0.02 &&
+      Math.abs(seated.head[2] - SEAT.z) < 0.02 &&
+      Math.abs(seated.ahead[2]) > 0.99,
+    `head at ${fmt(seated.head)}`,
   );
-  // Back to the middle of the deck for the checks below, which place hands in room space.
-  evalInApp('(window.__debug.world.player.position.set(0, 0, 0), window.__debug.world.player.rotation.set(0, 0, 0), true)');
-
-  // 1c. Character height and seated play: a chosen height puts the eyes at
-  //     it, seated play lifts a seated player to standing eye height, and
-  //     back at their own height nothing moves. The rig carries the hands.
-  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
   await sleep(300);
-  const bodyState = () =>
-    evalInApp('({ ...window.__body.state, rigY: window.__debug.world.player.position.y, hand: window.__ownHands.position("right") })');
-  evalInApp('(window.__body.choose({ height: 1.8, seated: false }), true)');
-  const tall = await waitFor(
-    'the 1.8 m character',
-    () => {
-      const b = bodyState();
-      return Math.abs(b.eye - 1.67) < 0.01 && b;
-    },
-    5000,
-  ).catch(() => bodyState());
-  check(
-    'A chosen character height puts the eyes at it',
-    Math.abs(tall.eye - 1.67) < 0.01 && Math.abs(tall.rigY - 0.07) < 0.01,
-    `eyes at ${tall.eye?.toFixed(3)} m, rig raised ${tall.rigY?.toFixed(3)} m`,
-  );
-  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.15, z: 0 } });
+  evalInApp('(window.__seat.recentre(), true)');
   await sleep(300);
-  evalInApp('(window.__body.choose({ height: 0, seated: true }), true)');
-  // Mirrors SEATED_EYE in src/sim/body-height.ts.
-  const seatedEye = 1.45;
-  const seated = await waitFor(
-    'seated play',
-    () => {
-      const b = bodyState();
-      return Math.abs(b.eye - seatedEye) < 0.01 && b;
-    },
-    5000,
-  ).catch(() => bodyState());
-  check(
-    'Seated play lifts a seated player to a little under average eye height, hands too',
-    Math.abs(seated.eye - seatedEye) < 0.01 && Math.abs(seated.rigY - (seatedEye - 1.15)) < 0.01 && seated.hand[1] > tall.hand[1] + 0.2,
-    `eyes at ${seated.eye?.toFixed(3)} m for ${seatedEye.toFixed(3)} m, rig raised ${seated.rigY?.toFixed(3)} m, right hand at ${fmt(seated.hand)}`,
-  );
-  evalInApp('(window.__body.choose({ height: 0, seated: false }), true)');
-  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.6, z: 0 } });
+  await waitFor('the seat to be measured', () => !evalInApp('window.__seat.measuring'), 20000);
   await sleep(300);
-  const own = bodyState();
-  check('At their own height, standing, the player is not moved', own.rigY === 0 && own.offset === 0, `rig at ${own.rigY} m`);
-  iwsdk(['xr', 'set-device-state'], {});
-  iwsdk(['xr', 'set-device-state'], {});
 
   // 2. The frame-rate system ran when the session started.
   const rateLog = await waitFor(
@@ -733,180 +617,212 @@ async function main() {
       : 'none',
   );
 
-  // 3. Blocks rest on the table.
-  const blocks = [];
-  for (let i = 1; i <= BLOCK_COUNT; i++) {
-    blocks.push(await waitFor(`Block ${i}`, () => findEntity(`Block ${i}`)));
-  }
-  await sleep(2500);
-  const settled = blocks.map((b) => position(b.entityIndex));
-  const allOnTable = settled.every(onTable);
-  check('The blocks rest on the table', allOnTable, allOnTable ? '' : settled.map(fmt).join(' | '));
-  iwsdk(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 1.2, z: -2 } });
-  await sleep(300);
-  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-play-area.png'], {});
-  iwsdk(['xr', 'set-device-state'], {});
-
-  // 4. Grab a block from the table, lift it, drop it on the open deck.
-  const start = settled[0];
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: toOrigin(start), duration: 0.4 });
-  iwsdk(['xr', 'set-gamepad-state'], { device: 'controller-right', buttons: [{ index: SQUEEZE, value: 1 }] });
-  const grabbedName = await waitFor('Grabbed tag', () => grabbedNames().find((n) => n.startsWith('Block')), 3000).catch(() => null);
-  check('Squeeze grabs a block', grabbedName !== null, `grabbed: [${grabbedNames().join(', ')}]`);
-  const block = (blocks.find((b) => b.name === grabbedName) ?? blocks[0]).entityIndex;
-  const lift = { x: 0.1, y: 1.2, z: -0.6 };
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: toOrigin([lift.x, lift.y, lift.z]), duration: 0.6 });
-  await sleep(500);
-  const held = position(block);
-  // The grab keeps the block's offset from the grip point, so allow 20 cm.
-  check('Held block follows the controller', Math.hypot(held[0] - lift.x, held[1] - lift.y, held[2] - lift.z) < 0.2, `pos ${fmt(held)}`);
-  iwsdk(['xr', 'look-at'], { device: 'headset', target: { x: 0, y: 0.6, z: -0.6 } });
-  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-holding-block.png'], {});
-  // Lower it over the open deck and let go with the hand still.
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: toOrigin([0.1, 0.5, -0.6]), duration: 0.6 });
-  await sleep(800);
-  iwsdk(['xr', 'set-gamepad-state'], { device: 'controller-right', buttons: [{ index: SQUEEZE, value: 0 }] });
-  await sleep(300);
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: { x: 0.3, y: 1.0, z: 0.2 }, duration: 0.6 });
-  const landed = await waitFor(
-    'block to land',
+  // 3. Both hands squeezed take the paddle, and the gloves are drawn on it.
+  const run = () => evalInApp('window.__run.state()');
+  const moveTo = (side, target, duration) =>
+    iwsdk(['xr', 'animate-to'], { device: `controller-${side}`, position: toOrigin(target), duration });
+  const squeeze = (side, value) =>
+    iwsdk(['xr', 'set-gamepad-state'], { device: `controller-${side}`, buttons: [{ index: SQUEEZE, value }] });
+  /** Where the two hands go for the blade's tip to be at `tip`: the left on the grip, over the right side. */
+  const handsFor = (tip) => {
+    const top = [0.3, 0.98, SEAT.z - 0.42];
+    const d = tip.map((v, i) => v - top[i]);
+    const l = Math.hypot(...d);
+    return { top, low: top.map((v, i) => v + (d[i] / l) * 0.62) };
+  };
+  const reachTip = [0.62, 0.45, SEAT.z - 1.0];
+  const ready = handsFor(reachTip);
+  moveTo('left', ready.top, 0.3);
+  moveTo('right', ready.low, 0.3);
+  await sleep(600);
+  squeeze('left', 1);
+  squeeze('right', 1);
+  const seat = evalInApp('window.__run.game.mySeat');
+  const held = await waitFor(
+    'the paddle in both hands',
     () => {
-      const p = position(block);
-      return p[1] < 0.12 && aboard(p) ? p : null;
+      const p = evalInApp(
+        `({ p: window.__paddle.paddle('${seat}'), power: window.__run.game.sim.crew['${seat}'].paddle.power, left: window.__ownHands.fist('left'), right: window.__ownHands.fist('right'), locked: [window.__ownHands.locked('left'), window.__ownHands.locked('right')] })`,
+      );
+      return p.p.held && p.power === 1 && p.locked.every((v) => v > 0.95) && p;
     },
-    5000,
+    8000,
   ).catch(() => null);
-  check('Released block is no longer grabbed', !grabbedNames().includes(grabbedName));
-  check('Released block lands on the deck', landed !== null, `pos ${fmt(landed ?? position(block))}`);
-
-  // 4b. Pull the bottom block out of a pile: the held block must not bat its
-  //     neighbours away (on slow frames it used to fling them at 50+ m/s).
-  evalInApp(
-    `(() => { for (let i = 0; i < ${BLOCK_COUNT}; i++) window.__throw.place(i, (i % 2) * 0.11 - 0.05, 0.06 + Math.floor(i / 2) * 0.105, 0.3); return 1; })()`,
-  );
-  await sleep(2500);
-  const bottom = evalInApp('window.__throw.objects()[0].pos');
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: toOrigin(bottom), duration: 0.3 });
-  await sleep(800);
-  evalInApp(`(() => {
-    window.__pile = { fastest: 0, flung: 0 };
-    const tick = () => {
-      for (const b of window.__throw.objects()) {
-        if (!b.heldBy) {
-          window.__pile.fastest = Math.max(window.__pile.fastest, b.speed);
-          if (b.pos[1] > 1.5 || Math.abs(b.pos[0]) > ${DECK_HALF_WIDTH + 0.05}) window.__pile.flung++;
-        }
-      }
-      window.__pile.frame = requestAnimationFrame(tick);
-    };
-    tick();
-    return true;
-  })()`);
-  iwsdk(['xr', 'set-gamepad-state'], { device: 'controller-right', buttons: [{ index: SQUEEZE, value: 1 }] });
-  // Pulled half a second after the grip, so the blocks above drop while the
-  // emulator's frames are uneven: their speed used to be measured from the
-  // drawn position and read 7-15 m/s for a 1 m/s drop (now Havok's velocity).
-  await sleep(500);
-  const pulledBy = evalInApp('window.__throw.objects()[0].heldBy');
-  iwsdk(['xr', 'animate-to'], { device: 'controller-right', position: toOrigin([0.1, 1.2, -0.6]), duration: 0.6 });
-  await sleep(2000);
-  const pile = evalInApp('(cancelAnimationFrame(window.__pile.frame), window.__pile)');
-  iwsdk(['xr', 'set-gamepad-state'], { device: 'controller-right', buttons: [{ index: SQUEEZE, value: 0 }] });
-  await sleep(500);
-  check(
-    'Pulling a block out of a pile leaves the others in place',
-    pulledBy === 'right' && pile.fastest < 8 && pile.flung === 0,
-    `held by ${pulledBy}, fastest neighbour ${pile.fastest.toFixed(1)} m/s, ${pile.flung} samples off the deck`,
-  );
-  evalInApp('(window.__game.resetBlocks(), true)');
-  await sleep(1500);
-
-  // 5. A block thrown through the hoop scores a point (the host decides);
-  //    the game menu's Restart puts the score back to nought and the blocks
-  //    back on the table. The throw is scripted: the emulator's controller
-  //    can't swing an arm reliably at CI frame rates.
-  const scoreBefore = evalInApp('window.__game.score');
-  evalInApp(`(() => {
-    const p = window.__throw.objects()[1].pos;
-    // A 0.15 s swing, let go still moving, then 0.35 s of flight to the hoop's middle.
-    const swing = 0.15, flight = 0.35, total = swing + flight, g = 9.81;
-    const v = [(${HOOP.x} - p[0]) / total, (${HOOP.y} - p[1] + 0.5 * g * flight * flight) / total, (${HOOP.z} - p[2]) / total];
-    let t0 = 0;
-    window.__throw.setTestHand('right', (now) => {
-      if (!t0) t0 = now;
-      const t = (now - t0) / 1000;
-      if (t < 0.3) return { x: p[0], y: p[1], z: p[2], squeeze: t > 0.1 };
-      const s = Math.min(t - 0.3, 0.3);
-      return { x: p[0] + v[0] * s, y: p[1] + v[1] * s, z: p[2] + v[2] * s, squeeze: t - 0.3 < swing };
-    });
-    return true;
-  })()`);
-  const scored = await waitFor('a point', () => evalInApp('window.__game.score') > scoreBefore, 6000).catch(() => false);
-  evalInApp("(window.__throw.setTestHand('right', null), true)");
-  iwsdk(['xr', 'look-at'], { device: 'headset', target: { x: 1, y: 1.2, z: -2 } });
-  await sleep(500);
-  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-scored.png'], {});
-  check(
-    'A block thrown through the hoop scores a point',
-    scored,
-    `score ${scoreBefore} → ${evalInApp('window.__game.score')}, block at ${fmt(evalInApp('window.__throw.objects()[1].pos'))}`,
-  );
-  iwsdk(['xr', 'set-device-state'], {});
-  await menuButtonPress();
-  await rayClick(elementPosition('menu-panel', 'menu-restart'));
-  await sleep(1500);
-  const restarted = {
-    score: evalInApp('window.__game.score'),
-    open: evalInApp('window.__gameMenu.open'),
-    blocks: evalInApp('window.__throw.objects().map((o) => o.pos)'),
+  /** How far a point is from the paddle's shaft. */
+  const offShaft = (at, p) => {
+    const d = [at[0] - p.grip.x, at[1] - p.grip.y, at[2] - p.grip.z];
+    const along = d[0] * p.dir.x + d[1] * p.dir.y + d[2] * p.dir.z;
+    return Math.hypot(d[0] - along * p.dir.x, d[1] - along * p.dir.y, d[2] - along * p.dir.z);
   };
   check(
-    'Restart in the game menu puts the score to nought and the blocks back on the table',
-    restarted.score === 0 && !restarted.open && restarted.blocks.every(onTable),
-    `score ${restarted.score}, menu ${restarted.open ? 'open' : 'closed'}, ${restarted.blocks.filter(onTable).length}/${BLOCK_COUNT} on the table`,
+    'Squeezing both grips takes the paddle, and both gloves are drawn on its shaft',
+    held !== null && offShaft(held.left, held.p) < 0.04 && offShaft(held.right, held.p) < 0.04,
+    held
+      ? `fists ${(offShaft(held.left, held.p) * 100).toFixed(1)} and ${(offShaft(held.right, held.p) * 100).toFixed(1)} cm off the shaft`
+      : 'never held',
+  );
+  iwsdk(['xr', 'look-at'], { device: 'headset', target: toOrigin([0.3, 0.5, SEAT.z - 1.2]) });
+  await sleep(300);
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-paddle.png'], {});
+  iwsdk(['xr', 'set-transform'], { device: 'headset', position: { x: 0, y: 1.2, z: 0 }, orientation: { pitch: 0, yaw: 0, roll: 0 } });
+
+  // 4. Forward strokes with the controllers push off from the bank and get
+  //    her going, and the computer paddler joins in on the other side.
+  const earlier = run().gen;
+  evalInApp("(window.__run.ask('restart'), true)");
+  const before = await waitFor('a fresh run', () => run().gen !== earlier && run().darkness < 0.05 && run(), 15000);
+  let mate = null;
+  let strokes = 0;
+  const strokeTo = async (tip, seconds) => {
+    // The left hand stays where it is on the grip: only the lower one swings the blade. A blade that rests
+    // in the water between moves is a brake, so go straight on.
+    const from = Date.now();
+    moveTo('right', handsFor(tip).low, seconds);
+    await sleep(Math.max(0, seconds * 1000 - (Date.now() - from)));
+  };
+  let going = before;
+  for (let i = 0; i < 12 && !(going.speed > 0.35 && !going.moored && mate?.kind === 'forward'); i++) {
+    await strokeTo([0.62, 0.45, SEAT.z - 1.0], 0.4);
+    await strokeTo([0.62, -0.32, SEAT.z - 0.95], 0.2);
+    await strokeTo([0.62, -0.32, SEAT.z + 0.05], 0.8);
+    mate = evalInApp('window.__paddle.computer()');
+    await strokeTo([0.62, 0.45, SEAT.z + 0.05], 0.2);
+    strokes++;
+    going = run();
+  }
+  check(
+    'Forward strokes with the controllers push off and get the canoe going',
+    before.moored && !going.moored && going.speed > 0.35 && going.s > before.s,
+    `${strokes} strokes: ${going.speed.toFixed(2)} m/s, ${(going.s - before.s).toFixed(1)} m down the river`,
+  );
+  check('The computer paddler joins in on the other side', mate?.kind === 'forward' && mate.side === 'left', JSON.stringify(mate));
+  squeeze('left', 0);
+  squeeze('right', 0);
+  await sleep(500);
+  const stowed = evalInApp(`window.__paddle.paddle('${seat}').held`);
+  check('Letting go clips the paddle back on the gunwale', stowed === false);
+
+  // 5. Bailing by hand: take the jug by the left hip, scoop low, tip it out over the side.
+  evalInApp("(window.__run.ask('restart'), true)");
+  await waitFor('a new run', () => run().gen !== going.gen && run().darkness < 0.05, 15000);
+  evalInApp("(window.__run.ask('fill'), true)");
+  await sleep(500);
+  const jug = evalInApp('window.__aboard.bailer()');
+  moveTo('left', jug, 0.3);
+  await sleep(600);
+  squeeze('left', 1);
+  const jugHeld = await waitFor('the jug in hand', () => evalInApp('window.__aboard.holder()') === 'left', 5000).catch(() => false);
+  moveTo('left', [-0.1, 0.25, SEAT.z - 0.3], 0.3);
+  const scooped = await waitFor('the jug to fill', () => evalInApp('window.__aboard.full()'), 5000).catch(() => false);
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-bailing.png'], {});
+  const wet = run().water;
+  moveTo('left', [-0.85, 0.7, SEAT.z - 0.3], 0.3);
+  const thrownOut = await waitFor('water over the side', () => evalInApp('window.__aboard.bails()') > 0, 5000).catch(() => false);
+  squeeze('left', 0);
+  check(
+    'The jug fills low in the canoe and empties over the side',
+    jugHeld && scooped && thrownOut && run().water < wet - 4,
+    `held ${jugHeld}, filled ${scooped}, emptied ${thrownOut}: ${wet.toFixed(0)} to ${run().water.toFixed(0)} litres`,
   );
   iwsdk(['xr', 'set-device-state'], {});
 
-  // 6. Spike S9: tracked hands, gripping by pinching (the emulator's hands
-  //    can pinch but not make a fist; fists are unit-tested).
+  // 6. Pinned on a rock: a tip says what to do, and leaning to it and
+  //    shoving, with the computer paddler doing its half, gets her off.
+  evalInApp("(window.__run.ask('config', { river: 'granite' }), true)");
+  await waitFor('Granite Creek', () => run().config.river === 'granite' && run().darkness < 0.05, 30000);
+  evalInApp("(window.__run.ask('pin'), true)");
+  const pinned = await waitFor('the pin tip', () => (run().pinned >= 0 ? evalInApp('window.__signs.tip') : null), 8000).catch(() => '');
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-pinned.png'], {});
+  evalInApp("(window.__paddle.stroke('pry', 'left', -0.28), true)");
+  const freed = await waitFor('her to come free', () => run().pinned < 0, 25000).catch(() => false);
+  evalInApp('(window.__paddle.stroke(null), true)');
+  check(
+    'Pinned on a rock, leaning to it and shoving together gets her off',
+    pinned.includes('lean left') && freed,
+    `"${pinned}", freed ${freed}`,
+  );
+
+  // 7. Thrown out: the view moves to the water beside the gunwale, and the
+  //    computer paddler pulls the player back in.
+  evalInApp("(window.__run.ask('fall'), true)");
+  const swim = await waitFor(
+    'the player in the water',
+    () => {
+      const h = evalInApp('window.__seat.head()');
+      return run().overboard && Math.abs(h[0]) > 0.6 && h;
+    },
+    8000,
+  ).catch(() => null);
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-overboard.png'], {});
+  const aboard = await waitFor('the player to be pulled in', () => run().overboard === null, 25000).catch(() => false);
+  await sleep(500);
+  const back = evalInApp('window.__seat.head()');
+  check(
+    'A player in the water is beside the canoe until their crewmate pulls them back in',
+    swim !== null && aboard && Math.abs(back[0]) < 0.1,
+    swim ? `in the water at ${fmt(swim)}, then at ${fmt(back)}` : 'never in the water',
+  );
+
+  // 8. A capsize goes dark and comes back upright at the last eddy.
+  evalInApp("(window.__run.ask('eddy'), true)");
+  await sleep(500);
+  const atEddy = run();
+  evalInApp("(window.__run.ask('capsize'), true)");
+  const dark = await waitFor('the dark', () => run().darkness > 0.95, 8000).catch(() => false);
+  const up = await waitFor('light again', () => run().phase === 'running' && run().darkness < 0.05 && run(), 20000).catch(run);
+  check(
+    'A capsize goes dark and comes back upright at the last eddy',
+    dark && up.phase === 'running' && up.capsizes === atEddy.capsizes + 1 && Math.abs(up.s - atEddy.s) < 12 && up.water < 5,
+    `dark ${dark}, back at ${up.s.toFixed(0)} m (eddy at ${atEddy.s.toFixed(0)} m)`,
+  );
+
+  // 9. The take-out: the result shows, and Restart in the menu starts again.
+  evalInApp(`(() => {
+    const { sim, river } = window.__run.game;
+    const at = { x: 0, z: 0 };
+    river.toWorld(river.spec.finish - 0.5, 0, at);
+    sim.reset(at.x, at.z, river.headingAt(river.spec.finish));
+    return true;
+  })()`);
+  const done = await waitFor('the result', () => evalInApp('window.__signs.result') && run(), 20000).catch(() => null);
+  await sleep(500);
+  iwsdk(['browser', 'screenshot', '--output-file', 'artifacts/xr-result.png'], {});
+  check(
+    'Passing the take-out finishes the run and shows the result',
+    done?.phase === 'finished' && done.result !== null,
+    JSON.stringify(done?.result),
+  );
+  await menuButtonPress();
+  await sleep(500);
+  await rayClick(elementPosition('menu-panel', 'menu-restart'));
+  const again = await waitFor('the next run', () => run().phase === 'ready' && run().darkness < 0.05 && run(), 15000).catch(run);
+  check(
+    'Restart in the game menu puts the canoe back at the start with the clock at nought',
+    again.phase === 'ready' && again.clock === 0 && again.moored && !evalInApp('window.__gameMenu.open'),
+    `${again.phase}, clock ${again.clock}, menu ${evalInApp('window.__gameMenu.open') ? 'open' : 'closed'}`,
+  );
+  iwsdk(['xr', 'set-device-state'], {});
+
+  // 10. Spike S9: tracked hands take the paddle by pinching (the emulator's
+  //     hands can pinch but not make a fist; fists are unit-tested).
   iwsdk(['xr', 'set-input-mode'], { mode: 'hand' });
   await sleep(500);
-  const handOffset = (side) => {
-    const { result } = iwsdk(['xr', 'get-transform'], { device: `hand-${side}` });
-    const grip = evalInApp(
-      `window.__debug.world.player.gripSpaces.${side}.getWorldPosition(window.__debug.world.player.position.clone()).toArray()`,
-    );
-    const o = toOrigin(grip);
-    return { x: result.position.x - o.x, y: result.position.y - o.y, z: result.position.z - o.z };
-  };
-  const handTo = (side, target, duration, offset) => {
-    const o = toOrigin(target);
-    iwsdk(['xr', 'animate-to'], {
-      device: `hand-${side}`,
-      position: { x: o.x + offset.x, y: o.y + offset.y, z: o.z + offset.z },
-      duration,
-    });
-  };
-  const rightOffset = handOffset('right');
-  const tableBlock = evalInApp('window.__throw.objects()[2].pos');
-  handTo('right', tableBlock, 0.5, rightOffset);
-  await sleep(700);
-  iwsdk(['xr', 'set-select-value'], { device: 'hand-right', value: 1 });
-  await sleep(300);
-  handTo('right', [0.1, 1.3, -0.6], 0.6, rightOffset);
-  await sleep(800);
-  const handBlock = evalInApp('window.__throw.objects()[2].pos');
-  check('A pinching hand picks up a block', handBlock[1] > TABLE.height + 0.3, `block at ${fmt(handBlock)}`);
-  iwsdk(['xr', 'set-select-value'], { device: 'hand-right', value: 0 });
-  await sleep(1500);
+  for (const side of ['left', 'right']) iwsdk(['xr', 'set-select-value'], { device: `hand-${side}`, value: 1 });
+  const pinched = await waitFor(
+    'a pinch on the paddle',
+    () => evalInApp(`window.__run.game.sim.crew['${seat}'].paddle.power`) === 1,
+    8000,
+  ).catch(() => false);
+  check('Tracked hands take the paddle by pinching', pinched);
+  for (const side of ['left', 'right']) iwsdk(['xr', 'set-select-value'], { device: `hand-${side}`, value: 0 });
   iwsdk(['xr', 'set-input-mode'], { mode: 'controller' });
   await sleep(300);
 
-  // 7. Perf log.
+  // 11. Perf log.
   const rows = evalInApp('window.__perf.recorder.rows.length');
   check('Perf CSV is recording', rows > 2, `${rows - 1} rows`);
 
-  // 8. A runtime without the frame-rate API (desktop browsers over Link may
+  // 12. A runtime without the frame-rate API (desktop browsers over Link may
   //    lack it): the game skips the request and measures the rate instead.
   iwsdk(['xr', 'exit'], {});
   await waitFor('XR session to end', () => !iwsdk(['xr', 'status'], {}).result.sessionActive, 10000);

@@ -159,6 +159,8 @@ interface GameMenuDebug {
 export class GameMenuSystem extends createSystem({}) {
   private ui: PanelUi | null = null;
   private open = false;
+  private shownConfig: RunConfig | null = null;
+  private shownSeat: Seat | null = null;
   private selected = new Map<string, boolean>();
 
   init(): void {
@@ -263,6 +265,12 @@ export class GameMenuSystem extends createSystem({}) {
   }
 
   update(): void {
+    // A change of river, water, canoe or seat takes effect in the dark a moment after the press, or on the crewmate's say.
+    if (this.open && (game.config !== this.shownConfig || game.mySeat !== this.shownSeat)) {
+      this.shownConfig = game.config;
+      this.shownSeat = game.mySeat;
+      this.render();
+    }
     const left = this.input.xr.gamepads.left;
     if (left && (left.getButtonDown(InputComponent.Y_Button) || left.getButtonDown(InputComponent.Menu))) {
       this.setOpen(!this.open);

@@ -261,6 +261,15 @@ describe('the computer paddler', () => {
     expect(together('rest', 'right', 5).mate.arm.kind).toBe('rest');
   });
 
+  it('waits for the player again on a new run', () => {
+    const { mate } = together('forward', 'right', 6, 6);
+    const fresh = paddle({}, 0);
+    for (let t = 0; t < 3; t += DT) {
+      mate.update(fresh, DT);
+      expect(mate.arm.kind).toBe('rest');
+    }
+  });
+
   it('bails a swamped canoe', () => {
     const { sim, mate } = together('rest', 'right', 0.1);
     sim.water = 90;
