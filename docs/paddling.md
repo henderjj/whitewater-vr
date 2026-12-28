@@ -101,6 +101,8 @@ The paddle doesn't cut through the canoe's sides. It stops against the hull or t
 
 **The bailer** hangs on a peg inside the left gunwale, just ahead of the knee, clear of the canoe and the legs. In the hand it stops against the sides, the floor, the seats and the thwarts. Once the hand is 15 cm past, it comes through to the hand. It fills and empties by where the jug is, so it can't be emptied through the side.
 
+While stowed, the bailers, the clipped-on paddles and the lashed bags rock with the hull as waves and the crew tilt it (`src/systems/riders.ts`). Anything new that is stowed aboard should be added there.
+
 Code: `src/sim/hull-guard.ts` and `src/sim/bailer.ts`.
 
 ## The two seats
@@ -154,5 +156,5 @@ A and D paddle on the left and right, S with them goes backwards, W carries on o
 9. Press Y, then **Practice: By the bank**. Set the blade against the bank and push: she should move off it, bow first from the bow seat. Say whether it feels too strong, too weak or about right, and whether the paddle stopping at the bank looks natural.
 10. Paddle down on a rock and hold the blade out against it: you should feel the knock and be able to push off.
 11. Pull the paddle slowly into the canoe's side, then take ten quick strokes close to it and change sides a few times. The paddle should rest on the side and never cut through it, stick, or jump. Say if a stroke ever felt caught.
-12. Look at the yellow jug on its peg, take it, and push it at the side, the floor and the seat. It should stop there and follow again as soon as you pull away. Then bail as usual.
+12. Look at the yellow jug on its peg: in waves it should rock with the canoe. Take it, and push it at the side, the floor and the seat. It should stop there and follow again as soon as you pull away. Then bail as usual.
 13. Say whether your shoulders are tired after ten minutes, and whether the vibration feels like water.

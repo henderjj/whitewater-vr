@@ -892,6 +892,31 @@ async function main() {
   await waitFor('a new run', () => run().gen !== going.gen && run().darkness < 0.05, 15000);
   evalInApp("(window.__run.ask('fill'), true)");
   await sleep(500);
+  // Rocked, the hull carries the jug on its peg and the clipped-on paddle with it.
+  evalInApp(`(() => {
+    const w = (window.__rocked = { tilt: 0, jug: [], paddle: [] });
+    let t = 0;
+    w.timer = setInterval(() => {
+      const { boat } = window.__view;
+      const at = (o) => boat.worldToLocal(o.position.clone()).toArray();
+      const paddle = window.__paddle.mesh('${seat}');
+      w.tilt = Math.max(w.tilt, Math.abs(boat.rotation.z));
+      w.jug.push(at(window.__aboard.mesh()));
+      w.paddle.push(at(paddle));
+      window.__run.game.sim.roll = 0.15 * Math.sin((t += 0.2));
+    }, 20);
+    return true;
+  })()`);
+  await sleep(2500);
+  const rocked = evalInApp(
+    '(clearInterval(window.__rocked.timer), { tilt: window.__rocked.tilt, jug: window.__rocked.jug, paddle: window.__rocked.paddle })',
+  );
+  const wander = (list) => Math.max(...list.map((p) => Math.hypot(...p.map((v, i) => v - list[0][i]))));
+  check(
+    'The jug on its peg and the stowed paddle rock with the canoe',
+    rocked.tilt > 0.04 && wander(rocked.jug) < 0.001 && wander(rocked.paddle) < 0.001,
+    `tilted ${((rocked.tilt * 180) / Math.PI).toFixed(1)}°, moved ${(wander(rocked.jug) * 1000).toFixed(1)} and ${(wander(rocked.paddle) * 1000).toFixed(1)} mm in her`,
+  );
   const jug = evalInApp('window.__aboard.bailer()');
   moveTo('left', jug, 0.3);
   await sleep(600);
