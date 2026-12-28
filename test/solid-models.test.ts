@@ -1,6 +1,8 @@
 import type { Mesh } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
+import * as avatar from '../src/scene-assets/avatar.scene-asset.js';
 import * as canoe from '../src/scene-assets/canoe.scene-asset.js';
+import { handGeometry } from '../src/scene-assets/hand.scene-asset.js';
 import { MeshWriter } from '../src/scene-assets/mesh-writer.js';
 import { createGatePoles } from '../src/scene-assets/river-props.js';
 import { piecesOf } from './support/solid.js';
@@ -48,5 +50,21 @@ describe('models are solid', () => {
     for (const mesh of [bands, whites]) {
       for (const piece of piecesOf(mesh.geometry)) expect(piece.volume).toBeGreaterThan(0);
     }
+  });
+
+  // Their necks, helmet shells and the like are open where another part covers them, so only which way they face is checked.
+  it('the paddlers face outwards', () => {
+    const parts = [
+      avatar.createAvatarHead(0).geometry,
+      avatar.createAvatarTorso(0).geometry,
+      avatar.createAvatarLegs().geometry,
+      handGeometry(0x2f6db3, 'left'),
+      handGeometry(0x2f6db3, 'right'),
+    ];
+    parts.forEach((geometry, i) => {
+      for (const piece of piecesOf(geometry)) {
+        expect(piece.volume, `part ${i}: ${piece.triangles} faces inwards near ${piece.middle.toArray()}`).toBeGreaterThan(-1e-9);
+      }
+    });
   });
 });
