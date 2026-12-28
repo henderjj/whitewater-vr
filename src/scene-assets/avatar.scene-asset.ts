@@ -1,7 +1,8 @@
 import { type BufferGeometry, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from '@iwsdk/core';
+import { BODY_BACK, FOREARM, HIP_HEIGHT, NECK_BACK, NECK_DROP, SHOULDER_UP, SHOULDER_WIDE, TORSO_LENGTH, UPPER_ARM } from '../sim/body.js';
 import { SEAT_Z, type Seat, WATERLINE } from '../sim/canoe.js';
 import { PosedHand } from './hand.scene-asset.js';
-import { FOREARM_SHAPE, legsGeometry, sleeveGeometry, torsoGeometry, TORSO_LENGTH, UPPER_ARM_SHAPE } from './paddler-body.js';
+import { FOREARM_SHAPE, legsGeometry, sleeveGeometry, torsoGeometry, UPPER_ARM_SHAPE } from './paddler-body.js';
 import { headGeometry } from './paddler-head.js';
 import { paintCrew } from './sculpt.js';
 
@@ -20,15 +21,8 @@ import { paintCrew } from './sculpt.js';
 export const CREW_COLORS = [0x2f6db3, 0xc0563a, 0x3f8f5a, 0x8a4fb0, 0xd19a2a, 0x2a9a9a, 0x9a3a5a, 0x5a5a5a];
 /** Names for the jacket colours, for the crew panel. */
 export const CREW_COLOR_NAMES = ['Blue', 'Brick', 'Green', 'Plum', 'Mustard', 'Teal', 'Wine', 'Slate'];
-/** Hips above the floor and behind the eyes, m. */
-export const HIP_HEIGHT = 0.31;
-export const BODY_BACK = 0.1;
-/** The neck's base below the eyes, m. */
-const NECK_DROP = 0.155;
-const SHOULDER_WIDE = 0.185;
-/** Upper arm and forearm, m. */
-const UPPER_ARM = 0.3;
-const FOREARM = 0.27;
+/** How far a shoulder comes forward with a long reach before the arm has to stretch, m. */
+const SHRUG = 0.05;
 
 function vertexColored(geometry: BufferGeometry, name: string): Mesh {
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
@@ -126,10 +120,7 @@ export class PaddlerFigure {
     const h = this.head.position;
     // The shoulders follow the head's turn half way.
     this.turn.setFromAxisAngle(UP, yaw * 0.5);
-    this.neck
-      .set(0, -NECK_DROP, BODY_BACK * 0.75)
-      .applyQuaternion(this.turn)
-      .add(h);
+    this.neck.set(0, -NECK_DROP, NECK_BACK).applyQuaternion(this.turn).add(h);
     if (this.swimming) {
       this.hip.set(h.x, h.y - NECK_DROP - TORSO_LENGTH, h.z + BODY_BACK);
     } else {
@@ -154,7 +145,7 @@ export class PaddlerFigure {
     if (!upper.visible) return;
     const fore = this.fore[side];
     this.shoulder
-      .set(SHOULDER_WIDE * m, TORSO_LENGTH - 0.05, 0)
+      .set(SHOULDER_WIDE * m, SHOULDER_UP, 0)
       .applyQuaternion(this.torso.quaternion)
       .multiplyScalar(this.torso.scale.y)
       .add(this.torso.position);
@@ -162,8 +153,13 @@ export class PaddlerFigure {
     this.hands[side].cuff(this.wrist);
     this.along.subVectors(this.wrist, this.shoulder);
     let d = this.along.length() || 1;
-    // A reach longer than the arm stretches it a little rather than coming apart.
-    const k = Math.max(1, d / ((UPPER_ARM + FOREARM) * 0.985));
+    // A long reach brings the shoulder along; past that the arm stretches rather than coming apart.
+    const longest = (UPPER_ARM + FOREARM) * 0.985;
+    const shrug = Math.min(SHRUG, Math.max(0, d - longest));
+    this.shoulder.addScaledVector(this.along, shrug / d);
+    this.along.multiplyScalar((d - shrug) / d);
+    d -= shrug;
+    const k = Math.max(1, d / longest);
     const a = UPPER_ARM * k;
     const b = FOREARM * k;
     d = Math.max(d, 0.08);

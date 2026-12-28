@@ -24,7 +24,7 @@ The canoe stays at the origin and the river group moves and turns round it (`src
 
 `src/scene-assets/canoe.scene-asset.ts`: a 16 ft tandem canoe, 4.9 m by 0.9 m, with ribs, seats, thwart and end decks, red or blue. The paddle has a T-grip 13 cm wide in the blade's colour, so it shows either side of a glove, and dark tape for the lower hand. The bailer is one closed skin with an arched handle. A slate in front of each seat shows the time, gates and bags.
 
-`src/scene-assets/avatar.scene-asset.ts` puts the crewmate together: a whole seated paddler whose body hangs from the seat rather than the head, so it leans instead of coming apart, with arms that bend at the elbow and run into the glove's cuff. You see your own hands and legs, not your arms ([hands.md](hands.md)). On the flat page, V shows your own paddler from behind.
+`src/scene-assets/avatar.scene-asset.ts` puts the crewmate together: a whole seated paddler whose body hangs from the seat rather than the head, so it leans instead of coming apart, with arms that bend at the elbow and run into the glove's cuff. An arm keeps its real length: a long reach first brings the shoulder up to 5 cm forward, and only a hand still out of reach (a player leaning right out) stretches it. You see your own hands and legs, not your arms ([hands.md](hands.md)). On the flat page, V shows your own paddler from behind.
 
 The paddler is life-size and has an average adult's proportions:
 
@@ -45,3 +45,4 @@ Budget: 100 draw calls and 300,000 triangles. Measured on the test page: 23 to 5
 2. Look at the canoe floor while leaning. No river should show through.
 3. Turn on the HUD (X) on **Thunder Gorge** at high water. It should hold 90 Hz. If not, note the river, the place and the numbers.
 4. In solo, sit in the stern and turn on a river, then swap seats so the crewmate faces you side on. The face should look like a person, and nothing on the helmet or jacket should flicker as you move your head.
+5. Watch the crewmate paddle on both sides. The top hand should sit palm down on the T-grip with the knuckles away from the body, and the arms should look the right length all the time.

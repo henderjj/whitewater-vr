@@ -19,9 +19,6 @@ const REFLECTIVE = 0xd5dadc;
 const RUBBER = 0x23262a;
 const BOOT = 0x31373e;
 
-/** Hips to the base of the neck. */
-export const TORSO_LENGTH = 0.5;
-
 interface Section {
   wide: number;
   front: number;

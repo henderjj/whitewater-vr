@@ -34,6 +34,13 @@ Tested by unit tests, one emulated headset, two pages over a simulated bad netwo
 | Gaps in the bailer | Two thin open tubes with no rim, and a handle that didn't reach them | Rebuilt as one closed skin |
 | Light on the water moves with the head | The sky's reflection was worked out in the headset's own tilted axes | [Worked out in the river's](graphics.md#water) |
 
+**The same day, from pictures of the computer paddler:**
+
+| Found | Cause | Fix |
+| --- | --- | --- |
+| Top hand holds the T-grip backwards | Which way it faced was worked out from the head, and kept from the moment it took hold | Knuckles always point away from its own shoulder, and the glove follows a hand that comes round ([hands.md](hands.md#locking-hands-to-what-they-hold)) |
+| Arms look very long in some poses | The hands followed the blade out of the arms' reach | [Hands stay within reach](paddling.md#alone-the-computer-paddler) in every stroke |
+
 These fixes are waiting for another look in the headset.
 
 ## Waiting on a headset check

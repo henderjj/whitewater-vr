@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from '@iwsdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FIST_AXIS, FIST_CENTRE } from '../src/scene-assets/hand.scene-asset.js';
-import { HOLD_CENTRE } from '../src/sim/fist.js';
+import { FIST_FORWARD, HOLD_CENTRE } from '../src/sim/fist.js';
 import { createFingerCurls } from '../src/sim/hand-pose.js';
 import { HoldKind, LOCK_EASE, LockedHand, lockResolvers } from '../src/systems/hand-lock.js';
 
@@ -140,6 +140,35 @@ describe('grip locking', () => {
       expect(Math.hypot(centre.x + 0.85, centre.y - 0.95)).toBeLessThan(1e-6);
       // ...turned only the 25° it takes, so the hand keeps the controller's roll.
       expect((q.angleTo(controller) * 180) / Math.PI).toBeCloseTo(25, 3);
+    }
+  });
+
+  it('keeps the knuckles the way the real hand points them on a T-grip, also when it comes round while holding', () => {
+    for (const side of ['left', 'right'] as const) {
+      const m = side === 'left' ? -1 : 1;
+      const mirrored = (v: readonly number[]) => new Vector3(v[0] * m, v[1], v[2]).normalize();
+      // A shaft straight down, its T along X, given either way along.
+      for (const along of [1, -1]) {
+        lockResolvers.set(CRANK, (_hand, point, axis, palm) => {
+          point.copy(HANDLE);
+          axis.set(along, 0, 0);
+          palm.set(0, -1, 0);
+        });
+        // A hand palm down with its knuckles straight ahead: the thumb end is towards the middle.
+        const ahead = new Quaternion().setFromUnitVectors(mirrored(FIST_AXIS), new Vector3(-m, 0, 0));
+        const knuckles = mirrored(FIST_FORWARD).applyQuaternion(ahead);
+        ahead.premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2 - Math.atan2(knuckles.z, knuckles.y)));
+        expect(mirrored(FIST_FORWARD).applyQuaternion(ahead).z).toBeLessThan(-0.95);
+        const lock = new LockedHand(side);
+        const pos = new Vector3();
+        const q = new Quaternion();
+        const way = () => mirrored(FIST_FORWARD).applyQuaternion(q).z;
+        for (let i = 0; i < 12; i++) lock.update(0.011, CRANK, HANDLE, ahead, pos, q, null);
+        expect(way()).toBeLessThan(-0.9);
+        const back = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI).multiply(ahead);
+        for (let i = 0; i < 12; i++) lock.update(0.011, CRANK, HANDLE, back, pos, q, null);
+        expect(way()).toBeGreaterThan(0.9);
+      }
     }
   });
 });
