@@ -16,6 +16,14 @@ export interface Quat {
 export const FIST_AXIS: readonly [number, number, number] = [0.19326625764369965, 0.700115978717804, -0.6873756647109985];
 /** The middle of that hole. */
 export const FIST_CENTRE: readonly [number, number, number] = [0.016, -0.019, 0.011];
+/**
+ * The middle of a handle as thick as the paddle's when the hand is drawn
+ * holding it (radius `HANDLE_RADIUS`, m): lying in the palm, a centimetre
+ * lower than the hole of an empty fist. For drawing only; the paddle is
+ * worked out from `FIST_CENTRE`.
+ */
+export const HOLD_CENTRE: readonly [number, number, number] = [0.00685, -0.01294, 0.0137];
+export const HANDLE_RADIUS = 0.0184;
 /** From the wrist to the knuckles, square to the hole. */
 export const FIST_FORWARD: readonly [number, number, number] = [0.009290123358368874, -0.7018587589263916, -0.7122553586959839];
 

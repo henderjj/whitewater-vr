@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from '@iwsdk/core';
-import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD } from '../sim/fist.js';
+import { FIST_AXIS, FIST_CENTRE, FIST_FORWARD, HOLD_CENTRE } from '../sim/fist.js';
 import type { FingerCurls } from '../sim/hand-pose.js';
 
 /**
@@ -50,7 +50,7 @@ export const LOCK_EASE = 0.08;
 /** A hand further than this from what it holds lets go, so the drawn hand never stretches far from the real one, m. */
 export const LOCK_SLIP = 0.25;
 /** The pose a hand takes on a handle. */
-const CLOSED: FingerCurls = { index: 0.9, grip: 1, thumb: 1 };
+const CLOSED: FingerCurls = { index: 1, grip: 1, thumb: 1 };
 
 /** One hand's locking state: where it was last held, and how far it is eased onto it. */
 export class LockedHand {
@@ -61,6 +61,8 @@ export class LockedHand {
   /** The fist's hole axis and centre in this hand's grip space. */
   private readonly fistAxis: Vector3;
   private readonly centre: Vector3;
+  /** Where a handle lies in the drawn hand. */
+  private readonly holdCentre: Vector3;
   private point = new Vector3();
   private axis = new Vector3(0, 0, -1);
   private kind: number = HoldKind.None;
@@ -78,6 +80,12 @@ export class LockedHand {
     const m = side === 'left' ? -1 : 1;
     this.fistAxis = new Vector3(FIST_AXIS[0] * m, FIST_AXIS[1], FIST_AXIS[2]).normalize();
     this.centre = new Vector3(FIST_CENTRE[0] * m, FIST_CENTRE[1], FIST_CENTRE[2]);
+    this.holdCentre = new Vector3(HOLD_CENTRE[0] * m, HOLD_CENTRE[1], HOLD_CENTRE[2]);
+  }
+
+  /** How far the drawn hand is onto the handle, eased (0 to 1): how far its fingers close round it (`PosedHand.pose`). */
+  get eased(): number {
+    return this.blend * this.blend * (3 - 2 * this.blend);
   }
 
   /**
@@ -124,11 +132,10 @@ export class LockedHand {
     // Letting go: ease back from the handle where it was last held.
     this.turn.setFromUnitVectors(this.handAxis, this.axis);
     this.lockQuat.multiplyQuaternions(this.turn, quat);
-    // The middle of the fist on the handle.
-    this.lockPos.copy(this.centre).applyQuaternion(this.lockQuat);
+    // The handle against the palm.
+    this.lockPos.copy(this.holdCentre).applyQuaternion(this.lockQuat);
     this.lockPos.subVectors(this.point, this.lockPos);
-    const b = this.blend;
-    const t = b * b * (3 - 2 * b);
+    const t = this.eased;
     outPos.lerpVectors(pos, this.lockPos, t);
     outQuat.slerpQuaternions(quat, this.lockQuat, t);
     if (curls) {
