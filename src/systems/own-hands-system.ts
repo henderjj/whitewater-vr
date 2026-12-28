@@ -105,7 +105,7 @@ export class OwnHandsSystem extends createSystem({}) {
         if (lock.strain > LOCK_SLIP && !script) {
           forcedRelease[side] = true;
         }
-        this.hands[side].pose(curls);
+        this.hands[side].pose(curls, lock.eased);
       }
     }
     this.showSelf();
@@ -137,7 +137,7 @@ export class OwnHandsSystem extends createSystem({}) {
       const from = this.hands[side].mesh;
       f.hands[side].mesh.position.copy(from.position);
       f.hands[side].mesh.quaternion.copy(from.quaternion);
-      f.hands[side].pose(this.curls[side]);
+      f.hands[side].pose(this.curls[side], this.locks[side].eased);
       from.visible = false;
     }
     f.setVisible(true, true, true);

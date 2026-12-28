@@ -745,7 +745,7 @@ export class NetSystem extends createSystem({}) {
       this.tmpQuat.set(p.qx, p.qy, p.qz, p.qw);
       const curls = copyCurls(side === 'left' ? r.leftFingers : r.rightFingers, this.crewCurls[side]);
       this.crewLocks[side].update(dt, kind, this.tmpPos, this.tmpQuat, hand.mesh.position, hand.mesh.quaternion, curls);
-      hand.pose(curls);
+      hand.pose(curls, this.crewLocks[side].eased);
     }
     this.figure.reach();
   }

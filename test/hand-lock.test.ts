@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from '@iwsdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FIST_AXIS, FIST_CENTRE } from '../src/scene-assets/hand.scene-asset.js';
+import { HOLD_CENTRE } from '../src/sim/fist.js';
 import { createFingerCurls } from '../src/sim/hand-pose.js';
 import { HoldKind, LOCK_EASE, LockedHand, lockResolvers } from '../src/systems/hand-lock.js';
 
@@ -20,6 +21,8 @@ function registerHandle(): void {
 
 /** A right hand's fist hole axis and fist centre for a grip pose. */
 const fistAxis = (q: Quaternion) => new Vector3(...FIST_AXIS).applyQuaternion(q);
+/** Where a handle lies in the drawn hand. */
+const holdCentre = (p: Vector3, q: Quaternion) => new Vector3(...HOLD_CENTRE).applyQuaternion(q).add(p);
 const fistCentre = (p: Vector3, q: Quaternion) => new Vector3(...FIST_CENTRE).applyQuaternion(q).add(p);
 
 describe('grip locking', () => {
@@ -61,7 +64,7 @@ describe('grip locking', () => {
     }
     expect(frames).toBeLessThan(10);
     expect(lock.blend).toBe(1);
-    expect(fistCentre(pos, q).distanceTo(HANDLE)).toBeLessThan(1e-6);
+    expect(holdCentre(pos, q).distanceTo(HANDLE)).toBeLessThan(1e-6);
     expect(curls.grip).toBe(1);
     expect(curls.index).toBeGreaterThan(0.85);
     expect(curls.thumb).toBe(1);
@@ -133,7 +136,7 @@ describe('grip locking', () => {
       // The line runs straight through the fist...
       const hole = new Vector3(FIST_AXIS[0] * m, FIST_AXIS[1], FIST_AXIS[2]).normalize().applyQuaternion(q);
       expect(Math.abs(hole.z)).toBeCloseTo(1, 5);
-      const centre = new Vector3(FIST_CENTRE[0] * m, FIST_CENTRE[1], FIST_CENTRE[2]).applyQuaternion(q).add(pos);
+      const centre = new Vector3(HOLD_CENTRE[0] * m, HOLD_CENTRE[1], HOLD_CENTRE[2]).applyQuaternion(q).add(pos);
       expect(Math.hypot(centre.x + 0.85, centre.y - 0.95)).toBeLessThan(1e-6);
       // ...turned only the 25° it takes, so the hand keeps the controller's roll.
       expect((q.angleTo(controller) * 180) / Math.PI).toBeCloseTo(25, 3);

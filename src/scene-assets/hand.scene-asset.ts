@@ -10,7 +10,7 @@ import {
   SkinnedMesh,
   Vector3,
 } from '@iwsdk/core';
-import { FIST_AXIS, FIST_CENTRE } from '../sim/fist.js';
+import { FIST_AXIS, FIST_CENTRE, HANDLE_RADIUS, HOLD_CENTRE } from '../sim/fist.js';
 import type { FingerCurls } from '../sim/hand-pose.js';
 import { crewShade, paintCrew, type Point, Sculpt } from './sculpt.js';
 
@@ -72,6 +72,36 @@ const THUMB_DOWN = { dir: [-0.38, -0.42, -0.82] as Vec3, pad: [1, -0.1, 0] as Ve
 const THUMB_BEND_LIFTED: readonly [number, number] = [0.1, 0.08];
 const THUMB_BEND_DOWN: readonly [number, number] = [0.75, 0.6];
 
+/** The handle's middle in the wrist's frame (y, z): `HOLD_CENTRE` seen from the wrist. */
+const HANDLE = { y: -0.042, z: -0.082 };
+/** The thumb round a handle, beside the index finger and under it: its first bone, and its outer joints' bends. */
+const THUMB_ROUND = { dir: [-0.28, -0.763, -0.647] as Vec3, pad: [0, 0.65, -0.76] as Vec3 };
+const THUMB_BEND_ROUND: readonly [number, number] = [0.05, 0.9];
+
+/**
+ * How far each joint of a finger bends to lie round the handle: every
+ * segment just touches it, so the fingers close on its surface instead of
+ * passing through it as a full fist would.
+ */
+function bendsRound(finger: FingerSpec): Vec3 {
+  const clear = HANDLE_RADIUS + (finger.width / 2) * 0.98;
+  let [, y, z] = finger.base;
+  let turned = 0;
+  const bends = finger.lengths.map((length) => {
+    const [dy, dz] = [y - HANDLE.y, z - HANDLE.z];
+    const away = Math.max(clear, Math.sqrt(dy * dy + dz * dz));
+    // Straight ahead is -Z, and bending turns it towards -Y.
+    const angle = Math.atan2(dy, dz) - Math.asin(clear / away);
+    const bend = angle - turned;
+    turned = angle;
+    y -= Math.sin(angle) * length;
+    z -= Math.cos(angle) * length;
+    return bend < -Math.PI ? bend + 2 * Math.PI : bend;
+  });
+  return [bends[0], bends[1], bends[2]];
+}
+const ROUND_HANDLE = FINGERS.map(bendsRound);
+
 /** Bone order: 0 wrist, then 3 per finger (index first), then 3 for the thumb. */
 export const HAND_BONES = 1 + FINGERS.length * 3 + 3;
 const THUMB_BONE = 1 + FINGERS.length * 3;
@@ -117,6 +147,7 @@ function aim(dir: Vec3, pad: Vec3, out: Quaternion): Quaternion {
 
 const thumbLifted = aim(THUMB_LIFTED.dir, THUMB_LIFTED.pad, new Quaternion());
 const thumbDown = aim(THUMB_DOWN.dir, THUMB_DOWN.pad, new Quaternion());
+const thumbRound = aim(THUMB_ROUND.dir, THUMB_ROUND.pad, new Quaternion());
 
 /**
  * The hand's bones, in bone order, with the root at the wrist's grip-space
@@ -161,20 +192,20 @@ function createBones(side: 'left' | 'right'): Bone[] {
   return bones;
 }
 
-/** Set the bones' rotations for a pose. No allocation. */
-function poseBones(bones: readonly Bone[], curls: FingerCurls): void {
+/** Set the bones' rotations for a pose; `round` (0 to 1) closes them round a handle rather than into a fist. No allocation. */
+function poseBones(bones: readonly Bone[], curls: FingerCurls, round = 0): void {
   for (let f = 0; f < FINGERS.length; f++) {
     const curl = f === 0 ? curls.index : curls.grip;
     const splay = FINGERS[f].splay * (1 - (1 - CLOSED_SPLAY) * curls.grip);
     for (let s = 0; s < 3; s++) {
-      bones[1 + f * 3 + s].rotation.set(-curl * FINGER_BEND[s], s === 0 ? splay : 0, 0);
+      bones[1 + f * 3 + s].rotation.set(-curl * (FINGER_BEND[s] + (ROUND_HANDLE[f][s] - FINGER_BEND[s]) * round), s === 0 ? splay : 0, 0);
     }
   }
   const t = curls.thumb;
-  bones[THUMB_BONE].quaternion.slerpQuaternions(thumbLifted, thumbDown, t);
+  bones[THUMB_BONE].quaternion.slerpQuaternions(thumbLifted, thumbDown, t).slerp(thumbRound, round);
   for (let s = 1; s < 3; s++) {
     const bend = THUMB_BEND_LIFTED[s - 1] + (THUMB_BEND_DOWN[s - 1] - THUMB_BEND_LIFTED[s - 1]) * t;
-    bones[THUMB_BONE + s].rotation.set(0, -bend, 0);
+    bones[THUMB_BONE + s].rotation.set(0, -(bend + (THUMB_BEND_ROUND[s - 1] - bend) * round), 0);
   }
 }
 
@@ -346,6 +377,7 @@ export function staticHandGeometry(coat: number, pose: FingerCurls): BufferGeome
 export class PosedHand {
   readonly mesh: SkinnedMesh;
   private readonly bones: Bone[];
+  private round = 0;
 
   constructor(
     coat: number,
@@ -361,9 +393,10 @@ export class PosedHand {
     this.mesh.computeBoundingSphere();
   }
 
-  /** Bend the fingers to `curls`. */
-  pose(curls: FingerCurls): void {
-    poseBones(this.bones, curls);
+  /** Bend the fingers to `curls`, and `round` (0 to 1) of the way round a handle of the paddle's thickness. */
+  pose(curls: FingerCurls, round = 0): void {
+    this.round = round;
+    poseBones(this.bones, curls, round);
   }
 
   /** Make the wrist strap another coat colour (hex). */
@@ -373,7 +406,8 @@ export class PosedHand {
 
   /** The middle of the closed fist, where a held handle runs, in the mesh's parent's space. */
   fistCentre(out: Vector3): Vector3 {
-    out.set(FIST_CENTRE[0] * (this.side === 'left' ? -1 : 1), FIST_CENTRE[1], FIST_CENTRE[2]);
+    out.set(...FIST_CENTRE).lerp(holdCentre, this.round);
+    if (this.side === 'left') out.x *= -1;
     return out.applyQuaternion(this.mesh.quaternion).add(this.mesh.position);
   }
 
@@ -392,3 +426,4 @@ export class PosedHand {
 }
 
 const tmpObject = new Object3D();
+const holdCentre = new Vector3(...HOLD_CENTRE);

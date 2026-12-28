@@ -2,6 +2,7 @@ import { Vector3 } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
 import { lerpAvatar } from '../src/net/pose-buffer.js';
 import { createAvatarPose, decodePose, encodePose, POSE_PACKET_BYTES, POSE_PACKET_MIN_BYTES } from '../src/net/pose-codec.js';
+import { FIST_AXIS, HANDLE_RADIUS } from '../src/sim/fist.js';
 import { HAND_BONES, PosedHand, staticHandGeometry } from '../src/scene-assets/hand.scene-asset.js';
 import { JOINT_COUNT } from '../src/sim/hand-grip.js';
 import {
@@ -188,6 +189,25 @@ describe('the posed hand model', () => {
     const fistReach = hand.boneOrigin(MIDDLE_DISTAL, tip).distanceTo(wrist);
     expect(openReach).toBeGreaterThan(0.15);
     expect(fistReach).toBeLessThan(0.1);
+  });
+
+  it('closes round the paddle without the shaft coming through the glove', () => {
+    const hand = new PosedHand(0x2f6db3, 'right');
+    hand.pose(createFingerCurls(1, 1, 1), 1);
+    hand.mesh.updateMatrixWorld(true);
+    hand.mesh.skeleton.update();
+    const axis = new Vector3(...FIST_AXIS).normalize();
+    const centre = hand.fistCentre(new Vector3());
+    const bone = hand.mesh.geometry.getAttribute('skinIndex');
+    const nearest = new Array<number>(HAND_BONES).fill(1);
+    for (let i = 0; i < bone.count; i++) {
+      const p = hand.mesh.getVertexPosition(i, new Vector3()).sub(centre);
+      const off = p.addScaledVector(axis, -p.dot(axis)).length();
+      nearest[bone.getX(i)] = Math.min(nearest[bone.getX(i)], off);
+    }
+    // Nothing more than 2 mm into it, and every fingertip and the thumb within 6 mm of touching it.
+    for (const off of nearest) expect(off).toBeGreaterThan(HANDLE_RADIUS - 0.002);
+    for (const tip of [3, 6, 9, 12, 15]) expect(nearest[tip]).toBeLessThan(HANDLE_RADIUS + 0.006);
   });
 
   it('points with the index while the other fingers close', () => {
