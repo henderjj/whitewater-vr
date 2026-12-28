@@ -12,6 +12,7 @@ import { HoldKind, lockResolvers } from './hand-lock.js';
 import { buzz } from './haptics.js';
 import { netLink } from './net-system.js';
 import { fistOf, paddling } from './paddle-system.js';
+import { addRider, type Rider } from './riders.js';
 import { askRun } from './run-system.js';
 import { splashAt } from './splash.js';
 
@@ -37,6 +38,8 @@ const HOOK_REACH_FLAT = 1.7;
 export class AboardSystem extends createSystem({}) {
   private bailers!: Record<Seat, Mesh>;
   private lashed: Mesh[] = [];
+  /** Whether each bailer hangs in the canoe, and so moves with her. */
+  private riders!: Record<Seat, Rider>;
   private hold!: Group;
   private holder: 'left' | 'right' | null = null;
   private full = false;
@@ -57,7 +60,9 @@ export class AboardSystem extends createSystem({}) {
 
   init(): void {
     this.bailers = { bow: createBailer(), stern: createBailer() };
+    this.riders = { bow: addRider(this.bailers.bow), stern: addRider(this.bailers.stern) };
     this.hold = new Group();
+    addRider(this.hold);
     this.hold.name = 'Lashed Bags';
     for (const seat of SEATS) this.world.createTransformEntity(this.bailers[seat]);
     this.world.createTransformEntity(this.hold);
@@ -81,6 +86,7 @@ export class AboardSystem extends createSystem({}) {
     this.cleanupFuncs.push(() => lockResolvers.delete(HoldKind.Bailer));
     (window as unknown as { __aboard: unknown }).__aboard = {
       bailer: () => this.bailers[game.mySeat].position.toArray(),
+      mesh: () => this.bailers[game.mySeat],
       holder: () => this.holder,
       full: () => this.full,
       bails: () => this.bails,
@@ -90,7 +96,7 @@ export class AboardSystem extends createSystem({}) {
   update(iwsdkDelta: number, time: number): void {
     const delta = frameDelta(iwsdkDelta, time);
     const dt = Math.min(delta, 0.1);
-    const { sim, run } = game;
+    const { run } = game;
     const mine = game.mySeat;
     const theirs = crewSeat();
     const immersive = this.world.visibilityState.peek() !== VisibilityState.NonImmersive;
@@ -102,12 +108,14 @@ export class AboardSystem extends createSystem({}) {
     let n = 0;
     for (let i = 0; i < run.packs.length; i++) if (run.packs[i] === PACK_ABOARD) n++;
     for (let i = 0; i < this.lashed.length; i++) this.lashed[i].visible = i < n;
-    this.hold.rotation.z = -tilt(sim.roll);
+    // Level: RiverViewSystem tilts it with the hull.
+    this.hold.quaternion.identity();
   }
 
   private byHand(mine: Seat, theirs: Seat, dt: number): void {
     const { sim } = game;
-    bailerHome(mine, this.home);
+    // Where it was last drawn, moving with the canoe.
+    this.home.copy(this.bailers[mine].position);
     for (const side of SIDES) {
       const g = grip[side];
       const space = this.player.gripSpaces[side];
@@ -243,6 +251,7 @@ export class AboardSystem extends createSystem({}) {
   private hang(seat: Seat): void {
     const bailer = this.bailers[seat];
     this.carried[seat] = null;
+    this.riders[seat].aboard = true;
     bailerHome(seat, bailer.position);
     bailer.quaternion.identity();
   }
@@ -273,6 +282,7 @@ export class AboardSystem extends createSystem({}) {
     const { position, quaternion } = this.bailers[seat];
     if (this.carried[seat] !== side) guard.take(this.fist);
     this.carried[seat] = side;
+    this.riders[seat].aboard = false;
     guard.update(this.fist, this.upright.set(0, 1, 0).applyQuaternion(this.quat), dt);
     position.set(guard.at.x, guard.at.y, guard.at.z);
     quaternion.copy(this.quat);

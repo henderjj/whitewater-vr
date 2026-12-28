@@ -18,6 +18,7 @@ import { forcedRelease, grip, handUse } from './grip-system.js';
 import { HoldKind, lockResolvers } from './hand-lock.js';
 import { buzz } from './haptics.js';
 import { FLAG_LEFT_TRACKED, FLAG_RIGHT_TRACKED, netLink } from './net-system.js';
+import { addRider, type Rider } from './riders.js';
 
 const SIDES = ['left', 'right'] as const;
 const SEND_HZ = 45;
@@ -75,6 +76,8 @@ export class PaddleSystem extends createSystem({}) {
   private readonly keyArms: Record<Seat, StrokeArm> = { bow: new StrokeArm('bow'), stern: new StrokeArm('stern') };
   private readonly computers: Record<Seat, ComputerPaddler> = { bow: new ComputerPaddler('bow'), stern: new ComputerPaddler('stern') };
   private meshes!: Record<Seat, Mesh>;
+  /** Whether each paddle is clipped to the canoe, and so moves with her. */
+  private riders!: Record<Seat, Rider>;
   /** Which way each blade's wide edge lies. */
   private readonly wide: Record<Seat, Vector3> = { bow: new Vector3(1, 0, 0), stern: new Vector3(1, 0, 0) };
   /** Whose real hands say how the blade is turned; null when it is stowed or worked by script. */
@@ -115,6 +118,7 @@ export class PaddleSystem extends createSystem({}) {
   init(): void {
     this.meshes = { bow: createPaddleMesh(0xe0642d), stern: createPaddleMesh(0x2f8f86) };
     for (const seat of SEATS) this.world.createTransformEntity(this.meshes[seat]);
+    this.riders = { bow: addRider(this.meshes.bow), stern: addRider(this.meshes.stern) };
     netLink.handlers.set(PacketType.Paddle, (view) => this.onPacket(view));
     netLink.puppet = (out) => this.puppet(out);
     lockResolvers.set(HoldKind.PaddleTop, (hand, point, axis, palm) => {
@@ -179,6 +183,7 @@ export class PaddleSystem extends createSystem({}) {
       top: (seat: Seat) => (this.turned[seat] ?? this.hands[seat]).top,
       /** Which side of the hull this player's blade is on, and whether it is against it. */
       hull: () => ({ where: this.hands[game.mySeat].guard.where, touching: this.hands[game.mySeat].guard.touching }),
+      mesh: (seat: Seat) => this.meshes[seat],
       /** Along the T-grip and across the blade, as drawn. */
       wide: (seat: Seat) => this.wide[seat].toArray(),
       computer: () => ({
@@ -563,6 +568,8 @@ export class PaddleSystem extends createSystem({}) {
     this.basis.makeBasis(wide, this.up, this.face);
     mesh.quaternion.setFromRotationMatrix(this.basis);
     mesh.position.set(p.grip.x, p.grip.y, p.grip.z);
+    // Clipped to the gunwale, it moves with the canoe.
+    this.riders[seat].aboard = !p.held;
   }
 
   /**
